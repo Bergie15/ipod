@@ -143,7 +143,7 @@ input[type=file]{display:none}
 {
 const $=s=>document.querySelector(s);
 const AUD=/\.(mp3|m4a|m4b|aac|wav|ogg|oga|opus|flac|weba|webm|mp4|aif|aiff)$/i;
-let ROWS=7,WS=1;const STEP=18,HOLD=600;
+let ROWS=7,WS=1;const HOLD=600,STEPS={'Slow':20,'Normal':13,'Fast':9};
 const ICON_PLAY='<svg viewBox="0 0 10 10" width="10" height="10"><path d="M1 0l8 5-8 5z"/></svg>';
 const ICON_PAUSE='<svg viewBox="0 0 10 10" width="10" height="10"><path d="M1 0h3v10H1zM6 0h3v10H6z"/></svg>';
 const cmp=(a,b)=>String(a).localeCompare(String(b),undefined,{sensitivity:'base',numeric:true});
@@ -151,7 +151,7 @@ const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 
 const store={get(k,d){try{const v=localStorage.getItem('cwp_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
              set(k,v){try{localStorage.setItem('cwp_'+k,JSON.stringify(v))}catch(e){}}};
-const DEF={shuffle:'Off',repeat:'Off',eq:'Off',backlight:'20 Seconds',sleep:'Off',clicker:'On',theme:'White'};
+const DEF={shuffle:'Off',repeat:'Off',eq:'Off',backlight:'20 Seconds',sleep:'Off',clicker:'On',theme:'White',wheel:'Normal',accel:'On'};
 const S={};for(const k in DEF){S[k]=store.get('s_'+k,DEF[k])}
 if(S.shuffle===true||S.shuffle===false)S.shuffle=S.shuffle?'Songs':'Off';
 const save=k=>store.set('s_'+k,S[k]);
@@ -273,6 +273,8 @@ function settingsMenu(){return L('Settings',()=>[
   choice('EQ','eq',Object.keys(EQ),applyEQ),
   choice('Backlight','backlight',['5 Seconds','10 Seconds','20 Seconds','Always On']),
   choice('Sleep Timer','sleep',['Off','15 Minutes','30 Minutes','60 Minutes','90 Minutes'],()=>{sleepAt=S.sleep==='Off'?0:Date.now()+parseInt(S.sleep)*60000;S.sleep!=='Off'&&toast('Sleeping in '+S.sleep.toLowerCase())}),
+  choice('Wheel Speed','wheel',['Slow','Normal','Fast']),
+  choice('Fast Spin Skips','accel',['On','Off']),
   choice('Clicker','clicker',['On','Off']),
   choice('Case Color','theme',['White','Black','Silver'],applyTheme),
   {label:'Reset All Settings',sub:()=>L('Reset?',()=>[{label:'Cancel',act:pop},{label:'Reset',act:()=>{Object.assign(S,DEF);for(const k in DEF)save(k);applyTheme();applyEQ();sleepAt=0;pop();toast('Settings reset')}}])}
@@ -586,25 +588,34 @@ const doMenu=act(()=>{pop();tick()});
 const doNext=act(()=>next()),doPrev=act(prev),doToggle=act(toggle);
 
 const wheel=$('#wheel'),center=$('#center');let drag=null;
-function geo(e){const r=wheel.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
-  wheel.style.setProperty('--gx',x/WS+'px');wheel.style.setProperty('--gy',y/WS+'px');
-  return Math.atan2(y-r.height/2,x-r.width/2)*180/Math.PI}
+let wRect=null,glowXY=null,glowRaf=0;
+function geo(e){const r=wRect||wheel.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  glowXY=[x/WS,y/WS];if(!glowRaf)glowRaf=requestAnimationFrame(()=>{glowRaf=0;if(glowXY){wheel.style.setProperty('--gx',glowXY[0]+'px');wheel.style.setProperty('--gy',glowXY[1]+'px')}});
+  const dx=x-r.width/2,dy=y-r.height/2;
+  return {a:Math.atan2(dy,dx)*180/Math.PI,r:Math.hypot(dx,dy)/(r.width/2)}}
 const quad=a=>a>-135&&a<=-45?'menu':a>-45&&a<=45?'next':a>45&&a<=135?'play':'prev';
 wheel.addEventListener('pointerdown',e=>{
   if(e.target===center)return;e.preventDefault();
   try{wheel.setPointerCapture(e.pointerId)}catch(_){}
-  const a=geo(e),q=quad(a);drag={last:a,acc:0,total:0,q,held:false};
+  wRect=wheel.getBoundingClientRect();const a=geo(e).a,q=quad(a);drag={last:a,acc:0,total:0,q,held:false,t0:e.timeStamp,v:0};
   wheel.dataset.p=q;wheel.classList.add('touch');
   drag.t=setTimeout(()=>{if(drag&&drag.total<10){drag.held=true;if(q==='play'){if(!wake())sleepMode()}else if(q==='next'||q==='prev'){drag.ff=setInterval(()=>{if(audio.duration)audio.currentTime=clamp(audio.currentTime+(q==='next'?4:-4),0,audio.duration-.5);updateProgress()},180)}}},HOLD);
 });
 wheel.addEventListener('pointermove',e=>{
-  if(!drag)return;const a=geo(e);let d=a-drag.last;if(d>180)d-=360;if(d<-180)d+=360;
-  drag.last=a;drag.acc+=d;drag.total+=Math.abs(d);
+  if(!drag)return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
+  for(const ev of evs.length?evs:[e]){
+    const g=geo(ev);if(g.r<.22){continue}   // ignore jitter right at the hub
+    let d=g.a-drag.last;if(d>180)d-=360;if(d<-180)d+=360;drag.last=g.a;
+    const dt=Math.max(1,ev.timeStamp-drag.t0);drag.t0=ev.timeStamp;
+    drag.v=drag.v*.7+(Math.abs(d)/dt)*.3;      // smoothed speed, degrees per ms
+    drag.acc+=d;drag.total+=Math.abs(d)}
   if(drag.total>10&&wheel.dataset.p)delete wheel.dataset.p;
-  while(drag.acc>=STEP){drag.acc-=STEP;doScroll(1)}while(drag.acc<=-STEP){drag.acc+=STEP;doScroll(-1)}
+  const STEP=STEPS[S.wheel]||13,t=top();
+  let mul=1;if(S.accel==='On'&&t.type==='list'&&(t._items||[]).length>ROWS*2)mul=drag.v>1.1?4:drag.v>.6?2:1;
+  while(drag.acc>=STEP){drag.acc-=STEP;doScroll(mul)}while(drag.acc<=-STEP){drag.acc+=STEP;doScroll(-mul)}
 });
 function endDrag(cancel){
-  if(!drag)return;clearTimeout(drag.t);clearInterval(drag.ff);const d=drag;drag=null;
+  if(!drag)return;clearTimeout(drag.t);clearInterval(drag.ff);const d=drag;drag=null;wRect=null;
   delete wheel.dataset.p;wheel.classList.remove('touch');
   if(cancel||d.total>10||d.held)return;
   tick();({menu:doMenu,next:doNext,play:doToggle,prev:doPrev})[d.q]();
