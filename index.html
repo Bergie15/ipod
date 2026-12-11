@@ -223,7 +223,7 @@ async function scanPhone(){
       title:x.title||'Unknown',artist:(!x.artist||x.artist==='<unknown>')?'Unknown Artist':x.artist,
       album:x.album||'Unknown Album',genre:x.genre||'Unknown Genre',no:(x.track||0)%1000}));
     libState='done';
-    libInfo=list.length+' songs ('+(r.total||0)+' audio files, '+(r.skipped||0)+' short clips skipped)';
+    libInfo=list.length+' songs ('+(r.total||0)+' in library, '+(r.folderFound||0)+' from folders, '+(r.skipped||0)+' short clips skipped)';
     if(list.length)setLibrary(list);else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
   }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
     libInfo='Error: '+((e&&e.message)||why);
