@@ -213,7 +213,7 @@ function setLibrary(list){
 /* ---------- Android app: read the phone's music library ---------- */
 const capPlugin=n=>{try{const C=window.Capacitor;return IS_APP&&(C.registerPlugin?C.registerPlugin(n):C.Plugins[n])}catch(e){return null}};
 const MusicLib=capPlugin('MusicLibrary');
-let libState='idle';   // idle | scanning | denied | done
+let libState='idle',libInfo='Not scanned yet';   // idle | scanning | denied | done
 async function scanPhone(){
   if(!MusicLib)return;
   libState='scanning';if(top()&&top().type==='list')render();
@@ -223,9 +223,11 @@ async function scanPhone(){
       title:x.title||'Unknown',artist:(!x.artist||x.artist==='<unknown>')?'Unknown Artist':x.artist,
       album:x.album||'Unknown Album',genre:x.genre||'Unknown Genre',no:(x.track||0)%1000}));
     libState='done';
-    if(list.length)setLibrary(list);else{toast('No music found on this phone');render()}
-  }catch(e){libState=/denied/i.test((e&&(e.code||e.message))||'')?'denied':'idle';
-    toast(libState==='denied'?'Music access was not allowed':'Could not read music');render()}
+    libInfo=list.length+' songs ('+(r.total||0)+' audio files, '+(r.skipped||0)+' short clips skipped)';
+    if(list.length)setLibrary(list);else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
+  }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
+    libInfo='Error: '+((e&&e.message)||why);
+    toast(libState==='denied'?'Music access was not allowed':'Could not read music: '+((e&&e.message)||why));render()}
 }
 // Phone songs are read into memory when played (keeps seeking reliable); keep only a few cached.
 const urlCache=[];
@@ -271,7 +273,8 @@ const groupMenu=(title,key)=>()=>L(title,()=>tracks.length?groupBy(key).map(([a,
   {label:'All Songs ('+l.length+')',tracks:albumSort(l),act:()=>{playList(albumSort(l),0);openNP()}},...songRows(albumSort(l))])})):empty());
 
 function mainMenu(){return L('Menu',()=>[
-  ...(tracks.length?[]:IS_APP?[libState==='scanning'?{label:'Finding music…',dim:true}:{label:libState==='denied'?'Allow Music Access…':'Load Phone Music',act:scanPhone},{label:'Choose Songs…',act:pickFiles}]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
+  ...(tracks.length?[]:IS_APP?[libState==='scanning'?{label:'Finding music…',dim:true}:{label:libState==='denied'?'Allow Music Access…':libState==='done'?'Scan Again':'Load Phone Music',act:scanPhone},
+    ...(libState==='done'||libState==='error'?[{label:libInfo,dim:true}]:[]),{label:'Choose Songs…',act:pickFiles}]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
   {label:'Music',sub:musicMenu},
   {label:'Extras',sub:extrasMenu},
   {label:'Settings',sub:settingsMenu},
@@ -300,7 +303,8 @@ function choice(title,key,opts,after){return {label:title,val:()=>S[key],sub:()=
 function settingsMenu(){return L('Settings',()=>[
   {label:'About',sub:()=>L('About',()=>[
     {label:'Songs',val:()=>String(tracks.length),dim:true},{label:'Artists',val:()=>String(new Set(tracks.map(t=>t.artist)).size),dim:true},
-    {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true}])},
+    {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
+    ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
   choice('Shuffle','shuffle',['Off','Songs']),
   choice('Repeat','repeat',['Off','One','All']),
   choice('EQ','eq',Object.keys(EQ),applyEQ),

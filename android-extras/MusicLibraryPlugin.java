@@ -59,11 +59,20 @@ public class MusicLibraryPlugin extends Plugin {
                     : new String[] { MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST,
                         MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.DURATION };
                 JSArray songs = new JSArray();
+                int total = 0, skipped = 0;
+                // All audio the phone knows about; skip short clips (ringtones, notification sounds, voice notes)
+                // unless Android has flagged them as music.
+                String[] all = new String[cols.length + 1];
+                System.arraycopy(cols, 0, all, 0, cols.length);
+                all[cols.length] = MediaStore.Audio.Media.IS_MUSIC;
                 try (Cursor c = getContext().getContentResolver().query(
-                        collection, cols, MediaStore.Audio.Media.IS_MUSIC + " != 0", null,
-                        MediaStore.Audio.Media.TITLE + " ASC")) {
+                        collection, all, null, null, MediaStore.Audio.Media.TITLE + " ASC")) {
                     if (c != null) {
                         while (c.moveToNext()) {
+                            total++;
+                            boolean isMusic = c.getInt(cols.length) != 0;
+                            long dur = c.getLong(5);
+                            if (!isMusic && dur > 0 && dur < 45000) { skipped++; continue; }
                             long id = c.getLong(0);
                             JSObject s = new JSObject();
                             s.put("uri", ContentUris.withAppendedId(collection, id).toString());
@@ -79,6 +88,9 @@ public class MusicLibraryPlugin extends Plugin {
                 }
                 JSObject ret = new JSObject();
                 ret.put("songs", songs);
+                ret.put("total", total);
+                ret.put("skipped", skipped);
+                ret.put("sdk", Build.VERSION.SDK_INT);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("Could not read music: " + e.getMessage(), "ERROR");
