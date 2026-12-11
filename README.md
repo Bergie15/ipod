@@ -9,4 +9,6 @@ A retro click-wheel music player that runs in the browser as a single `index.htm
 - Extras: clock, stopwatch, and a Bricks game.
 - Keyboard: arrows to scroll/select/back, Space play/pause, `n`/`p` next/previous, `h` hold.
 
+The player fills the whole window: screen on top and wheel below in portrait, side by side in landscape. Menu → Full Screen hides the browser bars.
+
 Open `index.html` in a browser, or serve it with GitHub Pages.
