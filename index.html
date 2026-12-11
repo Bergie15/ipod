@@ -142,7 +142,8 @@ input[type=file]{display:none}
 <script>
 {
 const $=s=>document.querySelector(s);
-const IS_APP=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+const IS_APP=(()=>{const C=window.Capacitor;try{if(C&&C.isNativePlatform&&C.isNativePlatform())return true;if(C&&C.getPlatform&&C.getPlatform()==='android')return true}catch(e){}
+  return !!(window.androidBridge||(C&&C.nativePromise))})();
 const AUD=/\.(mp3|m4a|m4b|aac|wav|ogg|oga|opus|flac|weba|webm|mp4|aif|aiff)$/i;
 let ROWS=7,WS=1;const HOLD=600,STEPS={'Slow':20,'Normal':13,'Fast':9};
 const ICON_PLAY='<svg viewBox="0 0 10 10" width="10" height="10"><path d="M1 0l8 5-8 5z"/></svg>';
@@ -211,11 +212,17 @@ function setLibrary(list){
 }
 
 /* ---------- Android app: read the phone's music library ---------- */
-const capPlugin=n=>{try{const C=window.Capacitor;return IS_APP&&(C.registerPlugin?C.registerPlugin(n):C.Plugins[n])}catch(e){return null}};
+// Reach a native plugin: through Capacitor's JS core if loaded, otherwise straight through the native bridge.
+const capPlugin=n=>{const C=window.Capacitor;if(!IS_APP||!C)return null;
+  try{if(C.registerPlugin)return C.registerPlugin(n)}catch(e){}
+  if(C.Plugins&&C.Plugins[n])return C.Plugins[n];
+  if(C.nativePromise)return new Proxy({},{get:(_,m)=>m==='addListener'?((ev,cb)=>{try{return C.addListener&&C.addListener(n,ev,cb)}catch(e){}}):(o=>C.nativePromise(n,m,o||{}))});
+  return null};
 const MusicLib=capPlugin('MusicLibrary');
 let libState='idle',libInfo='Not scanned yet';
 const diagLog=[];function diag(m){diagLog.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+'  '+m);if(diagLog.length>40)diagLog.shift()}
-diag('App mode: '+(IS_APP?'Android app':'web browser')+(IS_APP?(' · music reader '+(MusicLib?'present':'MISSING')):''));   // idle | scanning | denied | done
+diag('App mode: '+(IS_APP?'Android app':'web browser')+(IS_APP?(' · music reader '+(MusicLib?'present':'MISSING')):''));
+{const C=window.Capacitor||{};diag('Bridge: capacitor '+(window.Capacitor?'yes':'no')+' · core '+(C.registerPlugin?'yes':'no')+' · native '+(window.androidBridge?'yes':'no')+' · platform '+(C.getPlatform?C.getPlatform():'?'))}   // idle | scanning | denied | done
 async function scanPhone(){
   if(!MusicLib)return;
   libState='scanning';if(top()&&top().type==='list')render();
@@ -317,7 +324,7 @@ function settingsMenu(){return L('Settings',()=>[
     {label:'Songs',val:()=>String(tracks.length),dim:true},{label:'Artists',val:()=>String(new Set(tracks.map(t=>t.artist)).size),dim:true},
     {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
-  ...(IS_APP?[{label:'Music Diagnostics',sub:diagScreen}]:[]),
+  {label:'Music Diagnostics',sub:diagScreen},
   choice('Shuffle','shuffle',['Off','Songs']),
   choice('Repeat','repeat',['Off','One','All']),
   choice('EQ','eq',Object.keys(EQ),applyEQ),

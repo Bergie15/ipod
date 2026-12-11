@@ -39,6 +39,12 @@ jobs:
           else curl -fsSL https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js -o www/jsmediatags.min.js; fi
           sed -i 's#https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js#jsmediatags.min.js#' www/index.html
           grep -q 'src="jsmediatags.min.js"' www/index.html
+          # Capacitor's JS core (lets the page call the app's native code)
+          core=$(find node_modules/@capacitor/core/dist -maxdepth 1 -name 'capacitor.js' | head -1)
+          [ -n "$core" ] || { echo "capacitor.js not found"; ls node_modules/@capacitor/core/dist; exit 1; }
+          cp "$core" www/capacitor.js
+          sed -i 's#<script src="jsmediatags.min.js"></script>#<script src="capacitor.js"></script>\n<script src="jsmediatags.min.js"></script>#' www/index.html
+          grep -q 'src="capacitor.js"' www/index.html
 
       - name: Create Android project
         run: |
