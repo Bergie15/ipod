@@ -12,3 +12,16 @@ A retro click-wheel music player that runs in the browser as a single `index.htm
 The player fills the window as a rounded device: screen on top and wheel below in portrait, side by side in landscape. Menu → Full Screen hides the browser bars.
 
 Open `index.html` in a browser, or serve it with GitHub Pages.
+
+## Android app
+
+Every push builds an Android app with GitHub Actions (Capacitor wraps `index.html`).
+Download the latest build on your phone:
+
+https://github.com/Bergie15/ipod/releases/download/android-latest/click-wheel.apk
+
+Open the file to install it (Android will ask you to allow installs from your browser or Files app the first time).
+New builds install over the old one. In the app, use **Choose Songs…** to pick music; the phone's back button works like MENU.
+
+- `android-extras/` holds the app's icon, full-screen activity and build tweaks (`apply.sh`).
+- `android-extras/debug.keystore` is a throwaway signing key kept in the repo so updates install cleanly. It is not a Play Store key.

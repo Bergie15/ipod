@@ -142,6 +142,7 @@ input[type=file]{display:none}
 <script>
 {
 const $=s=>document.querySelector(s);
+const IS_APP=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
 const AUD=/\.(mp3|m4a|m4b|aac|wav|ogg|oga|opus|flac|weba|webm|mp4|aif|aiff)$/i;
 let ROWS=7,WS=1;const HOLD=600,STEPS={'Slow':20,'Normal':13,'Fast':9};
 const ICON_PLAY='<svg viewBox="0 0 10 10" width="10" height="10"><path d="M1 0l8 5-8 5z"/></svg>';
@@ -238,14 +239,14 @@ const groupMenu=(title,key)=>()=>L(title,()=>tracks.length?groupBy(key).map(([a,
   {label:'All Songs ('+l.length+')',tracks:albumSort(l),act:()=>{playList(albumSort(l),0);openNP()}},...songRows(albumSort(l))])})):empty());
 
 function mainMenu(){return L('Menu',()=>[
-  ...(tracks.length?[]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
+  ...(tracks.length?[]:IS_APP?[{label:'Choose Songs…',act:pickFiles}]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
   {label:'Music',sub:musicMenu},
   {label:'Extras',sub:extrasMenu},
   {label:'Settings',sub:settingsMenu},
-  {label:'Full Screen',val:()=>isFS()?'On':'Off',act:toggleFS},
+  ...(IS_APP?[]:[{label:'Full Screen',val:()=>isFS()?'On':'Off',act:toggleFS}]),
   {label:'Shuffle Songs',act:()=>{if(!tracks.length)return toast('Choose a music folder first');queue=shuffled(tracks);qi=0;start();openNP()}},
   ...(qi>=0?[{label:'Now Playing',act:openNP,arrow:true}]:[]),
-  ...(tracks.length?[{label:'Change Music Folder…',act:pickFolder}]:[])
+  ...(tracks.length?[IS_APP?{label:'Change Songs…',act:pickFiles}:{label:'Change Music Folder…',act:pickFolder}]:[])
 ])}
 function musicMenu(){return L('Music',()=>[
   {label:'Playlists',sub:()=>L('Playlists',()=>[
@@ -645,6 +646,9 @@ function pickFolder(){const i=$('#folderInput');i.value='';i.click()}
 function pickFiles(){const i=$('#filesInput');i.value='';i.click()}
 $('#folderInput').addEventListener('change',e=>addFiles(e.target.files));
 $('#filesInput').addEventListener('change',e=>addFiles(e.target.files));
+// Android app: the phone's back button acts like MENU, and leaves the app from the top menu
+try{const CapApp=IS_APP&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+  if(CapApp)CapApp.addListener('backButton',()=>{if(stack.length>1)doMenu();else CapApp.minimizeApp?CapApp.minimizeApp():CapApp.exitApp()})}catch(e){}
 const fsEl=document.documentElement;
 const isFS=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
 function toggleFS(){try{if(isFS())(document.exitFullscreen||document.webkitExitFullscreen).call(document);

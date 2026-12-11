@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.bergie15.clickwheel",
+  "appName": "Click Wheel",
+  "webDir": "www",
+  "backgroundColor": "#d6dae0",
+  "android": {
+    "allowMixedContent": false
+  }
+}
