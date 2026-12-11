@@ -8,6 +8,12 @@ RES=android/app/src/main/res
 PKG=android/app/src/main/java/io/github/bergie15/clickwheel
 mkdir -p "$PKG"
 cp android-extras/MainActivity.java "$PKG/MainActivity.java"
+cp android-extras/MusicLibraryPlugin.java "$PKG/MusicLibraryPlugin.java"
+
+# Permission to read the phone's music library
+MANIFEST=android/app/src/main/AndroidManifest.xml
+grep -q READ_MEDIA_AUDIO "$MANIFEST" || sed -i 's#</manifest>#    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n</manifest>#' "$MANIFEST"
+grep -q READ_MEDIA_AUDIO "$MANIFEST"
 
 # App icon and plain splash background
 cp -r android-extras/res/. "$RES/"

@@ -200,19 +200,51 @@ function guess(f){
 function addFiles(list){
   const files=[...list].filter(f=>AUD.test(f.name)||(f.type||'').startsWith('audio/'));
   if(!files.length){toast('No audio files found');return}
-  audio.pause();audio.removeAttribute('src');queue=[];qi=-1;otg=[];
-  tracks.forEach(t=>{if(t.url)URL.revokeObjectURL(t.url);if(t.pic)URL.revokeObjectURL(t.pic)});
-  tracks=files.map(f=>Object.assign({file:f,pic:null,url:null},guess(f)));
-  tracks.sort((a,b)=>cmp(a.title,b.title));
-  stack=[mainMenu()];render();toast(tracks.length+' songs loaded');
+  setLibrary(files.map(f=>Object.assign({file:f,pic:null,url:null},guess(f))));
   readTags();
 }
+function setLibrary(list){
+  audio.pause();audio.removeAttribute('src');queue=[];qi=-1;otg=[];recent=[];tagGen++;
+  tracks.forEach(t=>{if(t.url&&t.url.startsWith('blob:'))URL.revokeObjectURL(t.url);if(t.pic&&t.pic.startsWith('blob:'))URL.revokeObjectURL(t.pic)});
+  tracks=list;tracks.sort((a,b)=>cmp(a.title,b.title));
+  stack=[mainMenu()];render();toast(tracks.length+' songs loaded');
+}
+
+/* ---------- Android app: read the phone's music library ---------- */
+const capPlugin=n=>{try{const C=window.Capacitor;return IS_APP&&(C.registerPlugin?C.registerPlugin(n):C.Plugins[n])}catch(e){return null}};
+const MusicLib=capPlugin('MusicLibrary');
+let libState='idle';   // idle | scanning | denied | done
+async function scanPhone(){
+  if(!MusicLib)return;
+  libState='scanning';if(top()&&top().type==='list')render();
+  try{
+    const r=await MusicLib.scan();
+    const list=(r&&r.songs||[]).map(x=>({file:null,src:x.uri,url:null,pic:null,
+      title:x.title||'Unknown',artist:(!x.artist||x.artist==='<unknown>')?'Unknown Artist':x.artist,
+      album:x.album||'Unknown Album',genre:x.genre||'Unknown Genre',no:(x.track||0)%1000}));
+    libState='done';
+    if(list.length)setLibrary(list);else{toast('No music found on this phone');render()}
+  }catch(e){libState=/denied/i.test((e&&(e.code||e.message))||'')?'denied':'idle';
+    toast(libState==='denied'?'Music access was not allowed':'Could not read music');render()}
+}
+// Phone songs are read into memory when played (keeps seeking reliable); keep only a few cached.
+const urlCache=[];
+async function trackUrl(t){
+  if(t.url)return t.url;
+  if(t.file){t.url=URL.createObjectURL(t.file);return t.url}
+  const res=await fetch(window.Capacitor.convertFileSrc(t.src));if(!res.ok)throw new Error('read failed');
+  const blob=await res.blob();t.url=URL.createObjectURL(blob);
+  urlCache.push(t);while(urlCache.length>3){const o=urlCache.shift();if(o!==queue[qi]&&o.url){URL.revokeObjectURL(o.url);o.url=null}}
+  if(!t.picTried&&window.jsmediatags){t.picTried=true;try{jsmediatags.read(blob,{onSuccess(r){const g=r.tags||{};
+    if(g.picture&&g.picture.data){try{t.pic=URL.createObjectURL(new Blob([new Uint8Array(g.picture.data)],{type:g.picture.format||'image/jpeg'}));
+      if(queue[qi]===t){updateSession();if(top()===NP)renderNP()}}catch(e){}}},onError(){}})}catch(e){}}
+  return t.url}
 async function readTags(){
   if(!window.jsmediatags)return;
   const gen=++tagGen;
   for(let i=0;i<tracks.length;i++){
     if(gen!==tagGen)return;
-    const t=tracks[i];
+    const t=tracks[i];if(!t.file)continue;
     await new Promise(res=>{try{jsmediatags.read(t.file,{onSuccess(r){const g=r.tags||{};
       if(g.title)t.title=String(g.title);if(g.artist)t.artist=String(g.artist);if(g.album)t.album=String(g.album);
       if(g.genre)t.genre=String(g.genre);if(g.track)t.no=parseInt(g.track)||t.no;
@@ -239,14 +271,14 @@ const groupMenu=(title,key)=>()=>L(title,()=>tracks.length?groupBy(key).map(([a,
   {label:'All Songs ('+l.length+')',tracks:albumSort(l),act:()=>{playList(albumSort(l),0);openNP()}},...songRows(albumSort(l))])})):empty());
 
 function mainMenu(){return L('Menu',()=>[
-  ...(tracks.length?[]:IS_APP?[{label:'Choose Songs…',act:pickFiles}]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
+  ...(tracks.length?[]:IS_APP?[libState==='scanning'?{label:'Finding music…',dim:true}:{label:libState==='denied'?'Allow Music Access…':'Load Phone Music',act:scanPhone},{label:'Choose Songs…',act:pickFiles}]:[{label:'Choose Music Folder…',act:pickFolder},{label:'Choose Music Files…',act:pickFiles}]),
   {label:'Music',sub:musicMenu},
   {label:'Extras',sub:extrasMenu},
   {label:'Settings',sub:settingsMenu},
   ...(IS_APP?[]:[{label:'Full Screen',val:()=>isFS()?'On':'Off',act:toggleFS}]),
   {label:'Shuffle Songs',act:()=>{if(!tracks.length)return toast('Choose a music folder first');queue=shuffled(tracks);qi=0;start();openNP()}},
   ...(qi>=0?[{label:'Now Playing',act:openNP,arrow:true}]:[]),
-  ...(tracks.length?[IS_APP?{label:'Change Songs…',act:pickFiles}:{label:'Change Music Folder…',act:pickFolder}]:[])
+  ...(tracks.length?[IS_APP?{label:'Rescan Phone Music',act:scanPhone}:{label:'Change Music Folder…',act:pickFolder}]:[])
 ])}
 function musicMenu(){return L('Music',()=>[
   {label:'Playlists',sub:()=>L('Playlists',()=>[
@@ -498,8 +530,8 @@ const quizScreen=()=>canvasView('Music Quiz',(W,H)=>{
     if(!audio.paused)audio.pause();
     ans=pool[Math.random()*pool.length|0];
     opts=shuffled([ans,...shuffled(pool.filter(t=>t!==ans)).slice(0,3)]);sel=0;picked=-1;round++;
-    if(!ans.url)ans.url=URL.createObjectURL(ans.file);
-    qa.src=ans.url;qa.onloadedmetadata=()=>{try{qa.currentTime=(qa.duration||60)*(.2+Math.random()*.45)}catch(e){}qa.play().catch(()=>{})};
+    const me=ans;trackUrl(ans).then(u=>{if(me===ans&&state==='play'){qa.src=u}}).catch(()=>{round--;ask()});
+    qa.onloadedmetadata=()=>{try{qa.currentTime=(qa.duration||60)*(.2+Math.random()*.45)}catch(e){}qa.play().catch(()=>{})};
     qa.onerror=()=>{round--;ask()};
     state='play';t0=performance.now()}
   function answer(i){qa.pause();picked=i;const el=performance.now()-t0;
@@ -544,7 +576,10 @@ function playList(list,i){
   else{queue=list.slice();qi=i}
   start();
 }
-function start(){const t=queue[qi];if(!t.url)t.url=URL.createObjectURL(t.file);audio.src=t.url;applyEQ();audio.play().catch(()=>{});
+let startGen=0;
+async function start(){const t=queue[qi],g=++startGen;let u;
+  try{u=await trackUrl(t)}catch(e){toast('Can’t read this song — skipping');setTimeout(()=>{if(g===startGen)next(true)},800);return}
+  if(g!==startGen)return;audio.src=u;applyEQ();audio.play().catch(()=>{});
   recent=[t,...recent.filter(x=>x!==t)].slice(0,25);updateSession();if(top().type!=='view')render();else renderHdr()}
 function next(auto){
   if(qi<0)return;
@@ -647,7 +682,7 @@ function pickFiles(){const i=$('#filesInput');i.value='';i.click()}
 $('#folderInput').addEventListener('change',e=>addFiles(e.target.files));
 $('#filesInput').addEventListener('change',e=>addFiles(e.target.files));
 // Android app: the phone's back button acts like MENU, and leaves the app from the top menu
-try{const CapApp=IS_APP&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App;
+try{const CapApp=capPlugin('App');
   if(CapApp)CapApp.addListener('backButton',()=>{if(stack.length>1)doMenu();else CapApp.minimizeApp?CapApp.minimizeApp():CapApp.exitApp()})}catch(e){}
 const fsEl=document.documentElement;
 const isFS=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
@@ -736,6 +771,7 @@ function fit(){
 }
 addEventListener('resize',fit);addEventListener('orientationchange',()=>setTimeout(fit,200));
 applyTheme();stack=[mainMenu()];fit();
+if(MusicLib)scanPhone();
 }
 </script>
 </body>
