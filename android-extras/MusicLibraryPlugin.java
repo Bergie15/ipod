@@ -7,6 +7,10 @@ import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.os.Environment;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.FileInputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
@@ -51,6 +55,45 @@ public class MusicLibraryPlugin extends Plugin {
     private void permissionDone(PluginCall call) {
         if (getPermissionState(alias()) == PermissionState.GRANTED) listSongs(call);
         else call.reject("Music access denied", "DENIED");
+    }
+
+    /** Copies a song into the app's cache so the player can always read it; returns the copy's path. */
+    @PluginMethod
+    public void prepare(PluginCall call) {
+        String uri = call.getString("uri");
+        if (uri == null) { call.reject("No uri"); return; }
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "play");
+                dir.mkdirs();
+                File[] old = dir.listFiles();
+                if (old != null && old.length > 4) {
+                    java.util.Arrays.sort(old, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                    for (int i = 0; i < old.length - 4; i++) old[i].delete();
+                }
+                String ext = "";
+                int dot = uri.lastIndexOf('.');
+                if (uri.startsWith("file://") && dot > uri.lastIndexOf('/')) ext = uri.substring(dot);
+                File out = new File(dir, Integer.toHexString(uri.hashCode()) + ext);
+                if (!out.exists() || out.length() == 0) {
+                    try (InputStream in = uri.startsWith("file://")
+                            ? new FileInputStream(uri.substring(7))
+                            : getContext().getContentResolver().openInputStream(Uri.parse(uri));
+                         OutputStream os = new FileOutputStream(out)) {
+                        if (in == null) throw new Exception("could not open");
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                    }
+                }
+                out.setLastModified(System.currentTimeMillis());
+                JSObject ret = new JSObject();
+                ret.put("path", out.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Copy failed: " + e.getMessage());
+            }
+        }).start();
     }
 
     private static final String[] EXT = { ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".oga", ".opus", ".wav", ".wma", ".amr", ".3gp", ".mp4", ".webm", ".aif", ".aiff" };

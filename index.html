@@ -213,7 +213,9 @@ function setLibrary(list){
 /* ---------- Android app: read the phone's music library ---------- */
 const capPlugin=n=>{try{const C=window.Capacitor;return IS_APP&&(C.registerPlugin?C.registerPlugin(n):C.Plugins[n])}catch(e){return null}};
 const MusicLib=capPlugin('MusicLibrary');
-let libState='idle',libInfo='Not scanned yet';   // idle | scanning | denied | done
+let libState='idle',libInfo='Not scanned yet';
+const diagLog=[];function diag(m){diagLog.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+'  '+m);if(diagLog.length>40)diagLog.shift()}
+diag('App mode: '+(IS_APP?'Android app':'web browser')+(IS_APP?(' · music reader '+(MusicLib?'present':'MISSING')):''));   // idle | scanning | denied | done
 async function scanPhone(){
   if(!MusicLib)return;
   libState='scanning';if(top()&&top().type==='list')render();
@@ -223,10 +225,12 @@ async function scanPhone(){
       title:x.title||'Unknown',artist:(!x.artist||x.artist==='<unknown>')?'Unknown Artist':x.artist,
       album:x.album||'Unknown Album',genre:x.genre||'Unknown Genre',no:(x.track||0)%1000}));
     libState='done';
+    diag('Scan: '+((r&&r.songs)||[]).length+' songs · library '+(r.total||0)+' · folders '+(r.folderFound||0)+' · short skipped '+(r.skipped||0)+' · Android '+(r.sdk||'?'));
+    if(list[0])diag('First song: '+list[0].title+' — '+list[0].src);
     libInfo=list.length+' songs ('+(r.total||0)+' in library, '+(r.folderFound||0)+' from folders, '+(r.skipped||0)+' short clips skipped)';
     if(list.length)setLibrary(list);else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
   }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
-    libInfo='Error: '+((e&&e.message)||why);
+    libInfo='Error: '+((e&&e.message)||why);diag('Scan failed: '+why+' · '+((e&&e.message)||''));
     toast(libState==='denied'?'Music access was not allowed':'Could not read music: '+((e&&e.message)||why));render()}
 }
 // Phone songs are read into memory when played (keeps seeking reliable); keep only a few cached.
@@ -234,8 +238,16 @@ const urlCache=[];
 async function trackUrl(t){
   if(t.url)return t.url;
   if(t.file){t.url=URL.createObjectURL(t.file);return t.url}
-  const res=await fetch(window.Capacitor.convertFileSrc(t.src));if(!res.ok)throw new Error('read failed');
-  const blob=await res.blob();t.url=URL.createObjectURL(blob);
+  let blob=null,errA='',errB='';
+  try{const res=await fetch(window.Capacitor.convertFileSrc(t.src));if(!res.ok)throw new Error('HTTP '+res.status);
+    blob=await res.blob();if(!blob.size)throw new Error('empty')}catch(e){errA=e.message||String(e)}
+  if(!blob&&MusicLib&&MusicLib.prepare){   // fallback: copy the song into the app's own storage, then read it
+    try{const r=await MusicLib.prepare({uri:t.src});const res=await fetch(window.Capacitor.convertFileSrc('file://'+r.path));
+      if(!res.ok)throw new Error('HTTP '+res.status);blob=await res.blob();if(!blob.size)throw new Error('empty');diag('Played via copy: '+t.title)}
+    catch(e){errB=e.message||String(e)}}
+  if(!blob){diag('Read failed: '+t.title+' — direct: '+errA+' — copy: '+(errB||'n/a')+' — '+t.src);throw new Error(errA)}
+  if(!errA&&!t.okLogged){t.okLogged=true;diag('Read OK ('+Math.round(blob.size/1024)+' KB): '+t.title)}
+  t.url=URL.createObjectURL(blob);
   urlCache.push(t);while(urlCache.length>3){const o=urlCache.shift();if(o!==queue[qi]&&o.url){URL.revokeObjectURL(o.url);o.url=null}}
   if(!t.picTried&&window.jsmediatags){t.picTried=true;try{jsmediatags.read(blob,{onSuccess(r){const g=r.tags||{};
     if(g.picture&&g.picture.data){try{t.pic=URL.createObjectURL(new Blob([new Uint8Array(g.picture.data)],{type:g.picture.format||'image/jpeg'}));
@@ -305,6 +317,7 @@ function settingsMenu(){return L('Settings',()=>[
     {label:'Songs',val:()=>String(tracks.length),dim:true},{label:'Artists',val:()=>String(new Set(tracks.map(t=>t.artist)).size),dim:true},
     {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
+  ...(IS_APP?[{label:'Music Diagnostics',sub:diagScreen}]:[]),
   choice('Shuffle','shuffle',['Off','Songs']),
   choice('Repeat','repeat',['Off','One','All']),
   choice('EQ','eq',Object.keys(EQ),applyEQ),
@@ -327,6 +340,10 @@ const NP={type:'np',title:'Now Playing',mode:'vol',
   leave(){this.mode='vol'},render(){renderNP()}};
 function openNP(){if(qi<0)return toast('Nothing playing');if(top()!==NP)push(NP)}
 
+function diagScreen(){let box;return {type:'view',title:'Diagnostics',
+  enter(){$('#view').innerHTML='<div id="dg" style="height:100%;overflow:auto;padding:6px 8px;font:11px/1.35 Helvetica Neue,Arial,sans-serif;white-space:pre-wrap;word-break:break-all"></div>';
+    box=$('#dg');box.textContent=(diagLog.length?diagLog.join('\n'):'Nothing logged yet')+'\n\nCenter: scan again · Wheel: scroll'},
+  leave(){},scrollBy(d){if(box)box.scrollTop+=d*30},select(){scanPhone().then(()=>{if(top().title==='Diagnostics')this.enter()});toast('Scanning…')},render(){}}}
 function clockScreen(){let iv;return {type:'view',title:'Clock',
   enter(){$('#view').innerHTML='<div class="clk"><div id="ck1"></div><div id="ck2"></div></div>';
     const f=()=>{const d=new Date();$('#ck1').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});$('#ck2').textContent=d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})};f();iv=setInterval(f,1000)},
@@ -601,7 +618,7 @@ function toggle(){
 audio.addEventListener('ended',()=>next(true));
 audio.addEventListener('play',renderHdr);audio.addEventListener('pause',renderHdr);
 audio.addEventListener('timeupdate',updateProgress);audio.addEventListener('loadedmetadata',updateProgress);
-audio.addEventListener('error',()=>{if(!audio.getAttribute('src'))return;toast('Can’t play this file — skipping');setTimeout(()=>next(true),800)});
+audio.addEventListener('error',()=>{if(!audio.getAttribute('src'))return;const er=audio.error;diag('Player error '+(er?er.code+' '+(er.message||''):'')+' on '+((queue[qi]||{}).title||'?'));toast('Can’t play this file — skipping');setTimeout(()=>next(true),800)});
 function updateSession(){
   if(!('mediaSession' in navigator)||qi<0)return;const t=queue[qi];
   try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:t.pic?[{src:t.pic}]:[]})}catch(e){}
