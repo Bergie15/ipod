@@ -228,13 +228,17 @@ public class PlaybackService extends MediaLibraryService {
             .build();
     }
 
-    private static int cmp(String a, String b) {
+    static int cmp(String a, String b) {
         return String.valueOf(a).toLowerCase(Locale.ROOT).compareTo(String.valueOf(b).toLowerCase(Locale.ROOT));
     }
 
     /** Songs belonging to a list id: songs, album:<name>, artist:<name>, shuffle. */
     private List<Library.Song> songsFor(String parent) {
-        List<Library.Song> all = Library.get(this, false).songs;
+        return songsFor(this, parent);
+    }
+
+    static List<Library.Song> songsFor(android.content.Context ctx, String parent) {
+        List<Library.Song> all = Library.get(ctx, false).songs;
         List<Library.Song> out = new ArrayList<>();
         if (parent.startsWith("album:")) {
             String name = parent.substring(6);

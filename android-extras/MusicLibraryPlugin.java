@@ -23,13 +23,33 @@ import com.getcapacitor.annotation.PermissionCallback;
     name = "MusicLibrary",
     permissions = {
         @Permission(alias = "audio", strings = { Manifest.permission.READ_MEDIA_AUDIO }),
-        @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE })
+        @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+        @Permission(alias = "notifications", strings = { Manifest.permission.POST_NOTIFICATIONS })
     }
 )
 public class MusicLibraryPlugin extends Plugin {
 
     private String alias() {
         return Build.VERSION.SDK_INT >= 33 ? "audio" : "storage";
+    }
+
+    /** Lets the player show its controls in the notification shade and on the lock screen (Android 13+). */
+    @PluginMethod
+    public void askNotifications(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
+            JSObject r = new JSObject();
+            r.put("granted", true);
+            call.resolve(r);
+            return;
+        }
+        requestPermissionForAlias("notifications", call, "notificationsDone");
+    }
+
+    @PermissionCallback
+    private void notificationsDone(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("granted", getPermissionState("notifications") == PermissionState.GRANTED);
+        call.resolve(r);
     }
 
     @PluginMethod

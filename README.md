@@ -25,7 +25,7 @@ New builds install over the old one. The app loads the phone's music library aut
 
 In the app, phone songs play through Android's own player (Media3), so music keeps playing with the screen off and shows on the lock screen, Bluetooth controls and **Android Auto**, where you can browse Songs, Albums, Artists or Shuffle All. Because the app isn't from the Play Store, Android Auto only lists it after you turn on *Unknown sources* in Android Auto's developer settings.
 
-A **Click Wheel home-screen widget** (long-press the home screen → Widgets → Click Wheel) shows the current song, artist, album and cover, with ⏯ ⏮ ⏭ on the wheel; MENU or the center button opens the app.
+A **Click Wheel home-screen widget** (long-press the home screen → Widgets → Click Wheel) is a working iPod: browse Music → Artists / Albums / Songs or Shuffle Songs on its screen (swipe to scroll, tap to open), MENU goes back, the center button switches to Now Playing, and ⏯ ⏮ ⏭ control playback. Tap the title bar to open the full app.
 
 - `android-extras/` holds the app's icon, full-screen activity and build tweaks (`apply.sh`).
 - `android-extras/debug.keystore` is a throwaway signing key kept in the repo so updates install cleanly. It is not a Play Store key.

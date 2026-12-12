@@ -235,6 +235,7 @@ async function scanPhone(){
     diag('Scan: '+((r&&r.songs)||[]).length+' songs · library '+(r.total||0)+' · folders '+(r.folderFound||0)+' · short skipped '+(r.skipped||0)+' · Android '+(r.sdk||'?'));
     if(list[0])diag('First song: '+list[0].title+' — '+list[0].src);
     libInfo=list.length+' songs ('+(r.total||0)+' in library, '+(r.folderFound||0)+' from folders, '+(r.skipped||0)+' short clips skipped)';
+    if(list.length&&MusicLib.askNotifications)MusicLib.askNotifications().then(r=>diag('Lock screen controls: '+(r&&r.granted?'allowed':'not allowed'))).catch(e=>diag('Notification permission: '+(e&&e.message)));
     if(list.length){setLibrary(list);if(NativePlayer)NativePlayer.getQueue().then(q=>{adoptNativeQueue(q);if(nativeOn&&ns.playWhenReady)openNP()}).catch(()=>{})}else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
   }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
     libInfo='Error: '+((e&&e.message)||why);diag('Scan failed: '+why+' · '+((e&&e.message)||''));
@@ -647,6 +648,7 @@ function playList(list,i){
 let startGen=0;
 async function start(){const t=queue[qi],g=++startGen;let u;
   if(P.native()){
+    if(!nativeOn)diag('Playing through the Android player (lock screen, Auto, widget)');
     audio.pause();nativeOn=true;ns.playWhenReady=true;ns.ended=false;ns.pos=0;ns.at=Date.now();
     const p=sentQueue===queue?NativePlayer.skipTo({index:qi,play:true})
       :(sentQueue=queue,NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,

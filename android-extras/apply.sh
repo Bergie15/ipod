@@ -8,7 +8,7 @@ RES=android/app/src/main/res
 PKG=android/app/src/main/java/io/github/bergie15/clickwheel
 mkdir -p "$PKG"
 cp android-extras/MainActivity.java "$PKG/MainActivity.java"
-for f in MusicLibraryPlugin Library PlaybackService NativePlayerPlugin ClickWheelWidget; do cp "android-extras/$f.java" "$PKG/$f.java"; done
+for f in MusicLibraryPlugin Library PlaybackService NativePlayerPlugin ClickWheelWidget WidgetListService; do cp "android-extras/$f.java" "$PKG/$f.java"; done
 
 # Permission to read the phone's music library
 MANIFEST=android/app/src/main/AndroidManifest.xml
@@ -24,6 +24,7 @@ s = open(p).read()
 perms = """    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 """
 app = """        <service
             android:name=".PlaybackService"
@@ -37,6 +38,10 @@ app = """        <service
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <service
+            android:name=".WidgetListService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver
             android:name=".ClickWheelWidget"
             android:exported="false"
