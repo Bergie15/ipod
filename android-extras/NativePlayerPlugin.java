@@ -1,6 +1,10 @@
 package io.github.bergie15.clickwheel;
 
 import android.content.ComponentName;
+import android.content.Intent;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.app.NotificationManagerCompat;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.core.content.ContextCompat;
@@ -167,6 +171,31 @@ public class NativePlayerPlugin extends Plugin {
             c.prepare();
             if (play) c.play();
         });
+    }
+
+    /** What the lock-screen controls depend on. */
+    @PluginMethod
+    public void status(PluginCall call) {
+        JSObject o = new JSObject();
+        o.put("notificationsEnabled", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+        o.put("serviceRunning", PlaybackService.running);
+        o.put("connected", controller != null);
+        o.put("playing", controller != null && controller.isPlaying());
+        o.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(o);
+    }
+
+    /** Opens this app's notification settings page. */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { getContext().startActivity(i); } catch (Exception e) {
+            getContext().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:" + getContext().getPackageName())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+        call.resolve();
     }
 
     @PluginMethod

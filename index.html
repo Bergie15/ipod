@@ -325,6 +325,7 @@ function settingsMenu(){return L('Settings',()=>[
     {label:'Songs',val:()=>String(tracks.length),dim:true},{label:'Artists',val:()=>String(new Set(tracks.map(t=>t.artist)).size),dim:true},
     {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
+  ...(NativePlayer?[{label:'Lock Screen Controls',sub:lockScreen}]:[]),
   {label:'Music Diagnostics',sub:diagScreen},
   choice('Shuffle','shuffle',['Off','Songs']),
   choice('Repeat','repeat',['Off','One','All'],()=>{if(NativePlayer)NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{})}),
@@ -348,6 +349,12 @@ const NP={type:'np',title:'Now Playing',mode:'vol',
   leave(){this.mode='vol'},render(){renderNP()}};
 function openNP(){if(qi<0)return toast('Nothing playing');if(top()!==NP)push(NP)}
 
+function lockScreen(){const m=L('Lock Screen',()=>[
+  {label:'Status',val:()=>lockInfo,dim:true},
+  {label:'Check Again',act:()=>{checkLockScreen().then(()=>{if(top()===m)render()})}},
+  {label:'Allow Notifications…',act:()=>{(MusicLib&&MusicLib.askNotifications?MusicLib.askNotifications():Promise.resolve()).then(()=>checkLockScreen()).then(()=>{if(top()===m)render()})}},
+  {label:'Open Notification Settings…',act:()=>{NativePlayer.openNotificationSettings().catch(()=>{})}}]);
+  checkLockScreen().then(()=>{if(top()===m)render()});return m}
 function diagScreen(){let box;return {type:'view',title:'Diagnostics',
   enter(){$('#view').innerHTML='<div id="dg" style="height:100%;overflow:auto;padding:6px 8px;font:11px/1.35 Helvetica Neue,Arial,sans-serif;white-space:pre-wrap;word-break:break-all"></div>';
     box=$('#dg');box.textContent=(diagLog.length?diagLog.join('\n'):'Nothing logged yet')+'\n\nCenter: scan again · Wheel: scroll'},
@@ -615,6 +622,14 @@ const P={
   pause(){if(this.native()){ns.playWhenReady=false;NativePlayer.pause().then(applyNative).catch(()=>{})}else audio.pause();renderHdr()},
   volume(v){audio.volume=v;if(NativePlayer)NativePlayer.setVolume({volume:v}).catch(()=>{})}
 };
+let lockInfo='Not checked yet';
+function checkLockScreen(){
+  if(!NativePlayer||!NativePlayer.status)return Promise.resolve();
+  return NativePlayer.status().then(r=>{
+    lockInfo=!r.notificationsEnabled?'Off — notifications blocked':!r.serviceRunning?'Off — player service not running':r.playing?'On':'Ready';
+    diag('Lock screen check: notifications '+(r.notificationsEnabled?'allowed':'BLOCKED')+' · player service '+(r.serviceRunning?'running':'NOT running')+' · connected '+r.connected+' · playing '+r.playing+' · Android '+r.sdk);
+    if(!r.notificationsEnabled)toast('Allow notifications to see controls on the lock screen');
+  }).catch(e=>{lockInfo='Error: '+(e&&e.message);diag('Lock screen check failed: '+(e&&e.message))})}
 function applyNative(st){
   if(!st||st.index===undefined)return;
   Object.assign(ns,{playWhenReady:!!st.playWhenReady,playing:!!st.playing,ended:!!st.ended,index:st.index,pos:st.positionMs||0,dur:st.durationMs||0,at:Date.now()});
@@ -648,7 +663,7 @@ function playList(list,i){
 let startGen=0;
 async function start(){const t=queue[qi],g=++startGen;let u;
   if(P.native()){
-    if(!nativeOn)diag('Playing through the Android player (lock screen, Auto, widget)');
+    if(!nativeOn){diag('Playing through the Android player');setTimeout(checkLockScreen,3000)}
     audio.pause();nativeOn=true;ns.playWhenReady=true;ns.ended=false;ns.pos=0;ns.at=Date.now();
     const p=sentQueue===queue?NativePlayer.skipTo({index:qi,play:true})
       :(sentQueue=queue,NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,

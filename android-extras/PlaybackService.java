@@ -57,69 +57,60 @@ public class PlaybackService extends MediaLibraryService {
         session = new MediaLibrarySession.Builder(this, player, new LibraryCallback())
             .setSessionActivity(pi)
             .build();
+        running = true;
+        // Add the song's cover once it starts, so the lock screen and car show it.
         player.addListener(new Player.Listener() {
             @Override
-            public void onEvents(@NonNull Player p, @NonNull Player.Events events) {
-                updateWidget();
+            public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
+                addCover(item);
             }
         });
-        updateWidget();
     }
-
-    // ---------- home-screen widget ----------
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private String artUri = null;
-    private Bitmap artBitmap = null;
 
-    private void updateWidget() {
-        if (player == null) return;
-        MediaItem item = player.getCurrentMediaItem();
-        boolean playing = player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED;
-        if (item == null) {
-            ClickWheelWidget.update(this, null, null, null, false, false, null);
-            return;
-        }
-        MediaMetadata md = item.mediaMetadata;
-        String title = md.title == null ? "" : md.title.toString();
-        String artist = md.artist == null ? "" : md.artist.toString();
-        String album = md.albumTitle == null ? "" : md.albumTitle.toString();
+    private void addCover(@Nullable MediaItem item) {
+        if (item == null || item.mediaMetadata.artworkData != null) return;
         String id = item.mediaId;
         int i = id.indexOf(SEP);
-        String uri = i >= 0 ? id.substring(i + SEP.length()) : "";
-        if (!uri.equals(artUri)) {
-            artUri = uri;
-            artBitmap = null;
-            final String want = uri;
-            new Thread(() -> {
-                Bitmap b = loadArt(want);
-                mainHandler.post(() -> {
-                    if (want.equals(artUri)) { artBitmap = b; updateWidget(); }
-                });
-            }).start();
-        }
-        ClickWheelWidget.update(this, title, artist, album, playing, true, artBitmap);
+        if (i < 0) return;
+        String uri = id.substring(i + SEP.length());
+        new Thread(() -> {
+            byte[] art = loadArtBytes(this, uri);
+            if (art == null) return;
+            mainHandler.post(() -> {
+                if (player == null) return;
+                int idx = player.getCurrentMediaItemIndex();
+                MediaItem cur = player.getCurrentMediaItem();
+                if (cur == null || !cur.mediaId.equals(id) || cur.mediaMetadata.artworkData != null) return;
+                MediaItem withArt = cur.buildUpon().setMediaMetadata(cur.mediaMetadata.buildUpon()
+                    .setArtworkData(art, MediaMetadata.PICTURE_TYPE_FRONT_COVER).build()).build();
+                try { player.replaceMediaItem(idx, withArt); } catch (Exception ignored) {}
+            });
+        }).start();
     }
 
-    /** The song's embedded cover, scaled down for the widget. */
-    private Bitmap loadArt(String uri) {
+    /** The song's embedded cover (shown on the lock screen and in Android Auto). */
+    static byte[] loadArtBytes(android.content.Context ctx, String uri) {
         if (uri == null || uri.isEmpty()) return null;
         MediaMetadataRetriever r = new MediaMetadataRetriever();
         try {
             if (uri.startsWith("file://")) r.setDataSource(uri.substring(7));
-            else r.setDataSource(this, Uri.parse(uri));
+            else r.setDataSource(ctx, Uri.parse(uri));
             byte[] pic = r.getEmbeddedPicture();
             if (pic == null) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
             int sample = 1;
-            while (o.outWidth / (sample * 2) >= 160 && o.outHeight / (sample * 2) >= 160) sample *= 2;
+            while (o.outWidth / (sample * 2) >= 512 && o.outHeight / (sample * 2) >= 512) sample *= 2;
             o = new BitmapFactory.Options();
             o.inSampleSize = sample;
             Bitmap b = BitmapFactory.decodeByteArray(pic, 0, pic.length, o);
             if (b == null) return null;
-            return Bitmap.createScaledBitmap(b, 160, 160, true);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.JPEG, 85, out);
+            return out.toByteArray();
         } catch (Exception e) {
             return null;
         } finally {
@@ -127,43 +118,7 @@ public class PlaybackService extends MediaLibraryService {
         }
     }
 
-    /** Buttons on the widget arrive here. */
-    @Override
-    public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        String action = intent == null ? null : intent.getAction();
-        if (action != null && player != null) {
-            switch (action) {
-                case ClickWheelWidget.ACTION_PLAY_PAUSE:
-                    if (player.getMediaItemCount() == 0) {
-                        List<MediaItem> list = new ArrayList<>();
-                        for (Library.Song song : songsFor("songs")) list.add(songItem(song, "songs"));
-                        if (!list.isEmpty()) {
-                            player.setMediaItems(list, 0, 0);
-                            player.prepare();
-                            player.play();
-                        }
-                    } else if (player.getPlayWhenReady() && player.getPlaybackState() != Player.STATE_ENDED) {
-                        player.pause();
-                    } else {
-                        if (player.getPlaybackState() == Player.STATE_ENDED) player.seekTo(0, 0);
-                        player.prepare();
-                        player.play();
-                    }
-                    break;
-                case ClickWheelWidget.ACTION_NEXT:
-                    if (player.hasNextMediaItem()) player.seekToNextMediaItem();
-                    else if (player.getMediaItemCount() > 0) player.seekTo(0, 0);
-                    break;
-                case ClickWheelWidget.ACTION_PREV:
-                    player.seekToPrevious();
-                    break;
-                default:
-                    break;
-            }
-            updateWidget();
-        }
-        return super.onStartCommand(intent, flags, startId);
-    }
+    static volatile boolean running = false;
 
     @Nullable
     @Override
@@ -178,7 +133,7 @@ public class PlaybackService extends MediaLibraryService {
 
     @Override
     public void onDestroy() {
-        ClickWheelWidget.update(this, null, null, null, false, false, null);
+        running = false;
         if (session != null) { session.release(); session = null; }
         if (player != null) { player.release(); player = null; }
         super.onDestroy();
