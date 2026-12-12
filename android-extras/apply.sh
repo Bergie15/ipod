@@ -74,5 +74,19 @@ sed -i -E "s/versionCode [0-9]+/versionCode ${GITHUB_RUN_NUMBER:-1}/" android/ap
 sed -i -E "s/versionName \"[^\"]+\"/versionName \"1.0.${GITHUB_RUN_NUMBER:-1}\"/" android/app/build.gradle
 
 # Same signing key every build, so updates install over the previous version
-mkdir -p ~/.android
-cp android-extras/debug.keystore ~/.android/debug.keystore
+grep -q "signingConfigs.clickwheel" android/app/build.gradle || cat >> android/app/build.gradle <<'GRADLE'
+
+android {
+    signingConfigs {
+        clickwheel {
+            storeFile file("../../android-extras/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.clickwheel }
+    }
+}
+GRADLE

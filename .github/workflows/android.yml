@@ -58,6 +58,11 @@ jobs:
           set -o pipefail
           ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee ../build.log || { echo "::group::Errors"; grep -nE "error:|e: |FAILURE|What went wrong" -A3 ../build.log | head -80; echo "::endgroup::"; exit 1; }
 
+      - name: Check the app is signed with the repo's key
+        run: |
+          keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk | tee cert.txt
+          grep -q "9C:45:C3:F3:02:92:00:49:DD:A3:7D:BD:9E:30:EF:C0:C8:FF:19:EA:66:A1:0D:2A:C9:81:DE:0C:E7:C3:B2:30" cert.txt
+
       - name: Keep the APK with this run
         uses: actions/upload-artifact@v4
         with:
