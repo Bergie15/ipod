@@ -176,13 +176,20 @@ public class NativePlayerPlugin extends Plugin {
     /** What the lock-screen controls depend on. */
     @PluginMethod
     public void status(PluginCall call) {
-        JSObject o = new JSObject();
-        o.put("notificationsEnabled", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
-        o.put("serviceRunning", PlaybackService.running);
-        o.put("connected", controller != null);
-        o.put("playing", controller != null && controller.isPlaying());
-        o.put("sdk", Build.VERSION.SDK_INT);
-        call.resolve(o);
+        // The player may only be touched on the main thread.
+        main.post(() -> {
+            try {
+                JSObject o = new JSObject();
+                o.put("notificationsEnabled", NotificationManagerCompat.from(getContext()).areNotificationsEnabled());
+                o.put("serviceRunning", PlaybackService.running);
+                o.put("connected", controller != null);
+                o.put("playing", controller != null && controller.isPlaying());
+                o.put("sdk", Build.VERSION.SDK_INT);
+                call.resolve(o);
+            } catch (Exception e) {
+                call.reject("Status failed: " + e.getMessage());
+            }
+        });
     }
 
     /** Opens this app's notification settings page. */
