@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_click_wheel"
+    android:previewLayout="@layout/widget_click_wheel"
+    android:minWidth="140dp"
+    android:minHeight="250dp"
+    android:minResizeWidth="130dp"
+    android:minResizeHeight="220dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="3"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />
