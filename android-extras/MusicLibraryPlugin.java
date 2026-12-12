@@ -33,6 +33,23 @@ public class MusicLibraryPlugin extends Plugin {
         return Build.VERSION.SDK_INT >= 33 ? "audio" : "storage";
     }
 
+    /** The phone's battery level (0-1) and whether it's charging. */
+    @PluginMethod
+    public void battery(PluginCall call) {
+        android.content.Intent b = getContext().registerReceiver(null,
+            new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        JSObject r = new JSObject();
+        if (b != null) {
+            int level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+            int scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+            int status = b.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
+            if (level >= 0 && scale > 0) r.put("level", level / (double) scale);
+            r.put("charging", status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+                || status == android.os.BatteryManager.BATTERY_STATUS_FULL);
+        }
+        call.resolve(r);
+    }
+
     /** Lets the player show its controls in the notification shade and on the lock screen (Android 13+). */
     @PluginMethod
     public void askNotifications(PluginCall call) {

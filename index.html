@@ -36,7 +36,10 @@ body{background:radial-gradient(circle at 50% 30%,#f4f5f7,#aeb4bd);font-family:"
 #modes{position:absolute;right:36px;top:3px;font-size:11px;color:#2a6fd1;letter-spacing:2px}
 .bat{position:absolute;right:7px;top:5px;width:22px;height:11px;border:1px solid #555;border-radius:2px;padding:1px}
 .bat::after{content:"";position:absolute;right:-4px;top:2px;width:2px;height:5px;background:#555}
-.bat i{display:block;height:100%;width:80%;background:linear-gradient(#a6ea74,#45a51a)}
+.bat i{display:block;height:100%;width:80%;background:linear-gradient(#a6ea74,#45a51a);transition:width .4s}
+.bat.low i{background:linear-gradient(#ff8a7a,#d32a1a)}
+.bat b{position:absolute;left:0;right:0;top:-2px;text-align:center;font-size:10px;line-height:13px;color:#000;text-shadow:0 0 2px #fff,0 0 2px #fff;display:none}
+.bat.chg b{display:block}
 #list,#np,#view{position:absolute;top:21px;left:0;right:0;bottom:0;display:none}
 #list.bar{right:9px}
 .row{height:var(--rh);line-height:var(--rh);padding:0 24px 0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;font-weight:700;cursor:pointer}
@@ -102,7 +105,7 @@ input[type=file]{display:none}
   <div class="box" id="sbox">
     <div class="bezel" id="bezel">
       <div class="screen" id="screen">
-        <div class="hdr"><span id="playIco"></span><span id="title">Menu</span><span id="modes"></span><span class="bat"><i></i></span></div>
+        <div class="hdr"><span id="playIco"></span><span id="title">Menu</span><span id="modes"></span><span class="bat" id="bat"><i></i><b>⚡</b></span></div>
         <div id="list"></div>
         <div id="sbar"><i></i></div>
         <div id="np">
@@ -834,6 +837,20 @@ function updateProgress(){
   $('#prog').style.display=showVol?'none':'block';$('#vol').style.display=showVol?'flex':'none';
   $('#volFill').style.width=audio.volume*100+'%';
 }
+/* ---------- battery: the phone's real charge ---------- */
+function showBattery(level,charging){
+  if(level==null||isNaN(level))return;const b=$('#bat');
+  b.firstElementChild.style.width=Math.max(4,Math.round(level*100))+'%';
+  b.classList.toggle('low',level<=.2&&!charging);b.classList.toggle('chg',!!charging);
+  b.title=Math.round(level*100)+'%'+(charging?' · charging':'');
+}
+(function watchBattery(){
+  const Bat=capPlugin('MusicLibrary');
+  if(IS_APP&&Bat){const poll=()=>Bat.battery().then(r=>showBattery(r.level,r.charging)).catch(()=>{});
+    poll();setInterval(poll,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});return}
+  if(navigator.getBattery)navigator.getBattery().then(bm=>{const u=()=>showBattery(bm.level,bm.charging);u();
+    bm.addEventListener('levelchange',u);bm.addEventListener('chargingchange',u)}).catch(()=>{});
+})();
 function applyTheme(){const d=$('#device');d.classList.toggle('black',S.theme==='Black');d.classList.toggle('silver',S.theme==='Silver');
   const m=document.querySelector('meta[name=theme-color]');m&&m.setAttribute('content',S.theme==='Black'?'#2a2b2e':S.theme==='Silver'?'#d9dbdf':'#eef0f2');document.body.style.background=S.theme==='Black'?'radial-gradient(circle at 50% 30%,#4a4d52,#16171a)':''}
 function fit(){
