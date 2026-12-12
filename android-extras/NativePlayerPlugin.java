@@ -176,6 +176,20 @@ public class NativePlayerPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setEq(PluginCall call) {
+        PlaybackService.setEq(call.getFloat("lo", 0f), call.getFloat("mid", 0f), call.getFloat("hi", 0f), call.getBoolean("night", false));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void sleepTimer(PluginCall call) {
+        long ms = call.getLong("ms", 0L);
+        JSObject r = new JSObject();
+        r.put("set", PlaybackService.sleepIn(ms));
+        call.resolve(r);
+    }
+
+    @PluginMethod
     public void setVolume(PluginCall call) {
         float v = call.getFloat("volume", 1f);
         with(call, c -> c.setVolume(Math.max(0f, Math.min(1f, v))));

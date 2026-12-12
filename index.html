@@ -159,7 +159,7 @@ const store={get(k,d){try{const v=localStorage.getItem('cwp_'+k);return v==null?
 const DEF={shuffle:'Off',repeat:'Off',eq:'Off',backlight:'20 Seconds',sleep:'Off',clicker:'On',theme:'White',wheel:'Normal',accel:'On'};
 const S={};for(const k in DEF){S[k]=store.get('s_'+k,DEF[k])}
 if(S.shuffle===true||S.shuffle===false)S.shuffle=S.shuffle?'Songs':'Off';
-const save=k=>store.set('s_'+k,S[k]);
+const save=k=>store.set('s_'+k,S[k]);S.sleep='Off';
 
 const audio=new Audio();
 audio.volume=store.get('vol',0.8);
@@ -169,7 +169,9 @@ let tracks=[],queue=[],qi=-1,stack=[],otg=[],tagGen=0,volUntil=0,toastT,lastInpu
 let AC=null,graph=null;
 function ac(){if(!AC){try{AC=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume().catch(()=>{});return AC}
 const EQ={'Off':[0,0,0],'Bass Booster':[8,0,0],'Treble Booster':[0,0,8],'Vocal Booster':[-3,6,2],'Loudness':[6,-1,5],'Rock':[5,-2,4],'Acoustic':[3,1,3],'Late Night':[3,2,2]};
+function nativeEq(){const g=EQ[S.eq]||EQ.Off;if(NativePlayer&&NativePlayer.setEq)NativePlayer.setEq({lo:g[0],mid:g[1],hi:g[2],night:S.eq==='Late Night'}).catch(()=>{})}
 function applyEQ(){
+  nativeEq();
   if(S.eq==='Off'&&!graph)return;
   try{
     if(!graph){const c=ac();if(!c)return;
@@ -210,7 +212,7 @@ function addFiles(list){
 function setLibrary(list){
   audio.pause();audio.removeAttribute('src');if(nativeOn&&NativePlayer){NativePlayer.pause().catch(()=>{});nativeOn=false}sentQueue=null;queue=[];qi=-1;otg=[];recent=[];tagGen++;
   tracks.forEach(t=>{if(t.url&&t.url.startsWith('blob:'))URL.revokeObjectURL(t.url);if(t.pic&&t.pic.startsWith('blob:'))URL.revokeObjectURL(t.pic)});
-  tracks=list;tracks.sort((a,b)=>cmp(a.title,b.title));
+  tracks=list;tracks.sort((a,b)=>cmp(a.title,b.title));restoreLists();
   stack=[mainMenu()];render();toast(tracks.length+' songs loaded');
 }
 
@@ -287,7 +289,7 @@ function L(title,items){return {type:'list',title,items,sel:0,scroll:0,
   scrollBy(d){const n=(this._items||[]).length,ns=clamp(this.sel+d,0,Math.max(0,n-1));if(ns!==this.sel){this.sel=ns;tick();renderList(this)}},
   select(){const it=this._items&&this._items[this.sel];if(!it||it.dim)return;if(it.sub)push(it.sub());else if(it.act){it.act();render()}},
   hold(){const it=this._items&&this._items[this.sel];if(!it)return;const add=it.track?[it.track]:it.tracks;
-    if(add&&add.length){otg.push(...add);thunk();toast(add.length===1?'Added to On-The-Go':'Added '+add.length+' songs to On-The-Go')}},
+    if(add&&add.length){otg.push(...add);saveOtg();thunk();toast(add.length===1?'Added to On-The-Go':'Added '+add.length+' songs to On-The-Go')}},
   render(){renderList(this)}}}
 const empty=()=>[{label:'No music loaded',dim:true},{label:'Choose Music Folder…',act:pickFolder}];
 const songRows=list=>list.map((t,i)=>({label:t.title,track:t,act:()=>{playList(list,i);openNP()}}));
@@ -301,7 +303,7 @@ function mainMenu(){return L('Menu',()=>[
   {label:'Extras',sub:extrasMenu},
   {label:'Settings',sub:settingsMenu},
   ...(IS_APP?[]:[{label:'Full Screen',val:()=>isFS()?'On':'Off',act:toggleFS}]),
-  {label:'Shuffle Songs',act:()=>{if(!tracks.length)return toast('Choose a music folder first');queue=shuffled(tracks);qi=0;start();openNP()}},
+  {label:'Shuffle Songs',act:()=>{if(!tracks.length)return toast('Choose a music folder first');baseQ=tracks.slice();queue=shuffled(tracks);qi=0;start();openNP()}},
   ...(qi>=0?[{label:'Now Playing',act:openNP,arrow:true}]:[]),
   ...(tracks.length?[IS_APP?{label:'Rescan Phone Music',act:scanPhone}:{label:'Change Music Folder…',act:pickFolder}]:[])
 ])}
@@ -315,7 +317,7 @@ function musicMenu(){return L('Music',()=>[
   {label:'Songs',sub:()=>L('Songs',()=>tracks.length?songRows(tracks):empty())},
   {label:'Genres',sub:groupMenu('Genres','genre')}
 ])}
-function otgMenu(){return L('On-The-Go',()=>otg.length?[...songRows(otg.slice()),{label:'Shuffle Playlist',act:()=>{queue=shuffled(otg);qi=0;start();openNP()}},{label:'Clear Playlist',act:()=>{otg=[];toast('Playlist cleared')}}]
+function otgMenu(){return L('On-The-Go',()=>otg.length?[...songRows(otg.slice()),{label:'Shuffle Playlist',act:()=>{baseQ=otg.slice();queue=shuffled(otg);qi=0;start();openNP()}},{label:'Clear Playlist',act:()=>{otg=[];saveOtg();toast('Playlist cleared')}}]
   :[{label:'Playlist is empty',dim:true},{label:'Hold center on a song to add',dim:true}])}
 function extrasMenu(){return L('Extras',()=>[
   {label:'Clock',sub:clockScreen},{label:'Stopwatch',sub:swScreen},{label:'Games',sub:()=>L('Games',()=>[{label:'Bricks',sub:bricksScreen},{label:'Parachute',sub:paraScreen},{label:'Solitaire',sub:solScreen},{label:'Music Quiz',sub:quizScreen}])},
@@ -328,16 +330,16 @@ function settingsMenu(){return L('Settings',()=>[
     {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
   {label:'Music Diagnostics',sub:diagScreen},
-  choice('Shuffle','shuffle',['Off','Songs']),
+  choice('Shuffle','shuffle',['Off','Songs'],reshuffle),
   choice('Repeat','repeat',['Off','One','All'],()=>{if(NativePlayer)NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{})}),
   choice('EQ','eq',Object.keys(EQ),applyEQ),
   choice('Backlight','backlight',['5 Seconds','10 Seconds','20 Seconds','Always On']),
-  choice('Sleep Timer','sleep',['Off','15 Minutes','30 Minutes','60 Minutes','90 Minutes'],()=>{sleepAt=S.sleep==='Off'?0:Date.now()+parseInt(S.sleep)*60000;S.sleep!=='Off'&&toast('Sleeping in '+S.sleep.toLowerCase())}),
+  choice('Sleep Timer','sleep',['Off','15 Minutes','30 Minutes','60 Minutes','90 Minutes'],()=>{setSleep();S.sleep!=='Off'&&toast('Sleeping in '+S.sleep.toLowerCase())}),
   choice('Wheel Speed','wheel',['Slow','Normal','Fast']),
   choice('Fast Spin Skips','accel',['On','Off']),
   choice('Clicker','clicker',['On','Off']),
   choice('Case Color','theme',['White','Black','Silver'],applyTheme),
-  {label:'Reset All Settings',sub:()=>L('Reset?',()=>[{label:'Cancel',act:pop},{label:'Reset',act:()=>{Object.assign(S,DEF);for(const k in DEF)save(k);applyTheme();applyEQ();sleepAt=0;pop();toast('Settings reset')}}])}
+  {label:'Reset All Settings',sub:()=>L('Reset?',()=>[{label:'Cancel',act:pop},{label:'Reset',act:()=>{Object.assign(S,DEF);for(const k in DEF)save(k);applyTheme();applyEQ();setSleep();reshuffle();if(NativePlayer)NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{});renderHdr();pop();toast('Settings reset')}}])}
 ])}
 
 const NP={type:'np',title:'Now Playing',mode:'vol',
@@ -346,7 +348,7 @@ const NP={type:'np',title:'Now Playing',mode:'vol',
     else{P.volume(clamp(+(audio.volume+d*.04).toFixed(2),0,1));store.set('vol',audio.volume);volUntil=Date.now()+1500;setTimeout(updateProgress,1550)}
     tick();updateProgress()},
   select(){this.mode=this.mode==='vol'?'scrub':'vol';tick();updateProgress()},
-  hold(){if(qi>=0){otg.push(queue[qi]);thunk();toast('Added to On-The-Go')}},
+  hold(){if(qi>=0){otg.push(queue[qi]);saveOtg();thunk();toast('Added to On-The-Go')}},
   leave(){this.mode='vol'},render(){renderNP()}};
 function openNP(){if(qi<0)return toast('Nothing playing');if(top()!==NP)push(NP)}
 
@@ -602,6 +604,11 @@ function pop(){if(stack.length<2)return;const s=stack.pop();s.leave&&s.leave();c
 
 /* ---------- playback ---------- */
 let recent=[];
+// Remember Recently Played and On-The-Go between launches (songs matched by their phone address or file name and size).
+const keyOf=t=>t.src||(t.file?t.file.name+'|'+t.file.size:t.title+'|'+t.artist);
+function addRecent(t){recent=[t,...recent.filter(x=>x!==t)].slice(0,25);store.set('recent',recent.map(keyOf))}
+function saveOtg(){store.set('otg',otg.map(keyOf))}
+function restoreLists(){const m=new Map(tracks.map(t=>[keyOf(t),t]));const get=k=>(store.get(k,[])||[]).map(x=>m.get(x)).filter(Boolean);recent=get('recent');otg=get('otg')}
 // In the Android app, songs from the phone play through the native player (background play,
 // lock screen, Bluetooth and Android Auto). Otherwise the page's own <audio> plays them.
 const NativePlayer=capPlugin('NativePlayer');
@@ -623,7 +630,7 @@ function applyNative(st){
   if(st.error&&st.error!==ns.lastErr){ns.lastErr=st.error;diag('Native player error: '+st.error)}
   if(!nativeOn)return;
   if(st.index>=0&&st.index<queue.length&&st.index!==qi&&queue[st.index]&&queue[st.index].src===st.uri){
-    qi=st.index;const t=queue[qi];recent=[t,...recent.filter(x=>x!==t)].slice(0,25);
+    qi=st.index;const t=queue[qi];addRecent(t);
     if(top().type!=='view')render();else renderHdr();return}
   renderHdr();updateProgress();
 }
@@ -633,7 +640,7 @@ function adoptNativeQueue(q){
   if(queue.length===q.uris.length&&queue.every((t,i)=>t.src===q.uris[i]))return;
   const bySrc=new Map(tracks.map(t=>[t.src,t]));const list=q.uris.map(u=>bySrc.get(u));
   if(list.some(x=>!x))return;
-  audio.pause();queue=list;sentQueue=queue;qi=Math.max(0,q.index||0);nativeOn=true;
+  audio.pause();queue=list;baseQ=list.slice();sentQueue=queue;qi=Math.max(0,q.index||0);nativeOn=true;
   NativePlayer.getState().then(applyNative).catch(()=>{});
   if(top().type!=='view')render();else renderHdr();
 }
@@ -642,7 +649,8 @@ if(NativePlayer){try{
 }catch(e){diag('Native player listeners failed: '+e.message)}
   setInterval(()=>{if(nativeOn&&ns.playWhenReady&&!document.hidden)NativePlayer.getState().then(applyNative).catch(()=>{});else if(nativeOn&&top()===NP)updateProgress()},700);
 }
-function playList(list,i){
+let baseQ=null; // the list the queue came from, in its own order
+function playList(list,i){baseQ=list.slice();
   if(S.shuffle==='Songs'){const f=list[i];queue=[f,...shuffled(list.filter(x=>x!==f))];qi=0}
   else{queue=list.slice();qi=i}
   start();
@@ -653,14 +661,22 @@ async function start(){const t=queue[qi],g=++startGen;let u;
     if(!nativeOn)diag('Playing through the Android player');
     audio.pause();nativeOn=true;ns.playWhenReady=true;ns.ended=false;ns.pos=0;ns.at=Date.now();
     const p=sentQueue===queue?NativePlayer.skipTo({index:qi,play:true})
-      :(sentQueue=queue,NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,
+      :(sentQueue=queue,nativeEq(),NativePlayer.setVolume({volume:audio.volume}).catch(()=>{}),NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,
         items:queue.map(x=>({uri:x.src,title:x.title,artist:x.artist,album:x.album}))})));
     p.then(applyNative).catch(e=>{diag('Native play failed: '+(e&&e.message));toast('Could not play: '+(e&&e.message))});
-    recent=[t,...recent.filter(x=>x!==t)].slice(0,25);if(top().type!=='view')render();else renderHdr();return}
+    addRecent(t);if(top().type!=='view')render();else renderHdr();return}
   if(nativeOn){nativeOn=false;try{NativePlayer.pause()}catch(e){}}
   try{u=await trackUrl(t)}catch(e){toast('Can’t read this song — skipping');setTimeout(()=>{if(g===startGen)next(true)},800);return}
   if(g!==startGen)return;audio.src=u;applyEQ();audio.play().catch(()=>{});
-  recent=[t,...recent.filter(x=>x!==t)].slice(0,25);updateSession();if(top().type!=='view')render();else renderHdr()}
+  addRecent(t);updateSession();if(top().type!=='view')render();else renderHdr()}
+// Turning Shuffle on or off reorders the songs still to come, without interrupting the current one.
+function reshuffle(){
+  if(qi<0||!baseQ)return;const cur=queue[qi];
+  if(S.shuffle==='Songs')queue=[cur,...shuffled(baseQ.filter(x=>x!==cur))];else queue=baseQ.slice();
+  qi=Math.max(0,queue.indexOf(cur));
+  if(nativeOn&&P.native()){sentQueue=queue;const play=!P.paused();
+    NativePlayer.setQueue({index:qi,positionMs:Math.round(P.time()*1000),play,items:queue.map(x=>({uri:x.src,title:x.title,artist:x.artist,album:x.album}))}).then(applyNative).catch(()=>{})}
+}
 function next(auto){
   if(qi<0)return;
   if(auto===true&&S.repeat==='One'){P.seek(0);P.play();return}
@@ -689,6 +705,8 @@ if('mediaSession' in navigator){try{
 
 /* ---------- power: backlight, sleep ---------- */
 function wake(){lastInput=Date.now();ac();const sc=$('#screen');if(sleeping){sleeping=false;sc.classList.remove('off');return true}sc.classList.remove('dim');return false}
+function setSleep(){sleepAt=S.sleep==='Off'?0:Date.now()+parseInt(S.sleep)*60000;
+  if(NativePlayer&&NativePlayer.sleepTimer)NativePlayer.sleepTimer({ms:sleepAt?sleepAt-Date.now():0}).catch(()=>{})}
 function sleepMode(){P.pause();sleeping=true;$('#screen').classList.add('off');thunk()}
 setInterval(()=>{
   const bl=parseInt(S.backlight);if(!sleeping&&bl&&Date.now()-lastInput>bl*1000&&top().type!=='view')$('#screen').classList.add('dim');

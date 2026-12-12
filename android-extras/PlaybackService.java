@@ -5,6 +5,10 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
+import android.media.audiofx.DynamicsProcessing;
+import android.media.audiofx.Equalizer;
+import android.os.Build;
+import android.util.Log;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.media3.common.Player;
@@ -58,6 +62,8 @@ public class PlaybackService extends MediaLibraryService {
             .setSessionActivity(pi)
             .build();
         running = true;
+        instance = this;
+        applyEq();
         // Add the song's cover once it starts, so the lock screen and car show it.
         player.addListener(new Player.Listener() {
             @Override
@@ -119,6 +125,63 @@ public class PlaybackService extends MediaLibraryService {
     }
 
     static volatile boolean running = false;
+    private static volatile PlaybackService instance;
+
+    // ---------- sound settings from the app: EQ and sleep timer ----------
+    private static volatile float eqLo, eqMid, eqHi;
+    private static volatile boolean eqNight;
+    private Equalizer eq;
+    private DynamicsProcessing dyn;
+    private final Runnable sleepRun = () -> { if (player != null) player.pause(); };
+
+    /** Gains in dB for lows (under ~400 Hz), mids and highs (over ~3 kHz); night = squash loud parts. */
+    static void setEq(float lo, float mid, float hi, boolean night) {
+        eqLo = lo; eqMid = mid; eqHi = hi; eqNight = night;
+        PlaybackService s = instance;
+        if (s != null) s.mainHandler.post(s::applyEq);
+    }
+
+    /** Pause playback after ms (0 cancels). Runs here so it works with the screen off. */
+    static boolean sleepIn(long ms) {
+        PlaybackService s = instance;
+        if (s == null) return false;
+        s.mainHandler.removeCallbacks(s.sleepRun);
+        if (ms > 0) s.mainHandler.postDelayed(s.sleepRun, ms);
+        return true;
+    }
+
+    private void applyEq() {
+        if (player == null) return;
+        int sid = player.getAudioSessionId();
+        if (sid == C.AUDIO_SESSION_ID_UNSET) return;
+        boolean flat = eqLo == 0 && eqMid == 0 && eqHi == 0;
+        try {
+            if (eq == null && !flat) eq = new Equalizer(0, sid);
+            if (eq != null) {
+                short[] range = eq.getBandLevelRange();
+                for (short b = 0; b < eq.getNumberOfBands(); b++) {
+                    float hz = eq.getCenterFreq(b) / 1000f;
+                    float db = hz < 400 ? eqLo : hz > 3000 ? eqHi : eqMid;
+                    eq.setBandLevel(b, (short) Math.max(range[0], Math.min(range[1], Math.round(db * 100))));
+                }
+                eq.setEnabled(!flat);
+            }
+        } catch (Throwable t) { Log.w("ClickWheel", "EQ unavailable", t); }
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                if (dyn == null && eqNight) {
+                    DynamicsProcessing.Config cfg = new DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION, 2,
+                        false, 0, false, 0, false, 0, true).build();
+                    dyn = new DynamicsProcessing(0, sid, cfg);
+                }
+                if (dyn != null) {
+                    if (eqNight) dyn.setLimiterAllChannelsTo(new DynamicsProcessing.Limiter(true, true, 0, 1f, 60f, 8f, -32f, 12f));
+                    dyn.setEnabled(eqNight);
+                }
+            } catch (Throwable t) { Log.w("ClickWheel", "Night mode unavailable", t); }
+        }
+    }
 
     @Nullable
     @Override
@@ -134,6 +197,10 @@ public class PlaybackService extends MediaLibraryService {
     @Override
     public void onDestroy() {
         running = false;
+        instance = null;
+        mainHandler.removeCallbacks(sleepRun);
+        if (eq != null) { eq.release(); eq = null; }
+        if (dyn != null) { dyn.release(); dyn = null; }
         if (session != null) { session.release(); session = null; }
         if (player != null) { player.release(); player = null; }
         super.onDestroy();
