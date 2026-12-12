@@ -23,5 +23,7 @@ https://github.com/Bergie15/ipod/releases/download/android-latest/click-wheel.ap
 Open the file to install it (Android will ask you to allow installs from your browser or Files app the first time).
 New builds install over the old one. The app loads the phone's music library automatically at launch (it asks once for permission to access music). **Rescan Phone Music** in the menu picks up new songs, and **Choose Songs…** still lets you pick files by hand. The phone's back button works like MENU.
 
+In the app, phone songs play through Android's own player (Media3), so music keeps playing with the screen off and shows on the lock screen, Bluetooth controls and **Android Auto**, where you can browse Songs, Albums, Artists or Shuffle All. Because the app isn't from the Play Store, Android Auto only lists it after you turn on *Unknown sources* in Android Auto's developer settings.
+
 - `android-extras/` holds the app's icon, full-screen activity and build tweaks (`apply.sh`).
 - `android-extras/debug.keystore` is a throwaway signing key kept in the repo so updates install cleanly. It is not a Play Store key.

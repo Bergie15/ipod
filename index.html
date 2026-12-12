@@ -205,7 +205,7 @@ function addFiles(list){
   readTags();
 }
 function setLibrary(list){
-  audio.pause();audio.removeAttribute('src');queue=[];qi=-1;otg=[];recent=[];tagGen++;
+  audio.pause();audio.removeAttribute('src');if(nativeOn&&NativePlayer){NativePlayer.pause().catch(()=>{});nativeOn=false}sentQueue=null;queue=[];qi=-1;otg=[];recent=[];tagGen++;
   tracks.forEach(t=>{if(t.url&&t.url.startsWith('blob:'))URL.revokeObjectURL(t.url);if(t.pic&&t.pic.startsWith('blob:'))URL.revokeObjectURL(t.pic)});
   tracks=list;tracks.sort((a,b)=>cmp(a.title,b.title));
   stack=[mainMenu()];render();toast(tracks.length+' songs loaded');
@@ -235,7 +235,7 @@ async function scanPhone(){
     diag('Scan: '+((r&&r.songs)||[]).length+' songs · library '+(r.total||0)+' · folders '+(r.folderFound||0)+' · short skipped '+(r.skipped||0)+' · Android '+(r.sdk||'?'));
     if(list[0])diag('First song: '+list[0].title+' — '+list[0].src);
     libInfo=list.length+' songs ('+(r.total||0)+' in library, '+(r.folderFound||0)+' from folders, '+(r.skipped||0)+' short clips skipped)';
-    if(list.length)setLibrary(list);else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
+    if(list.length){setLibrary(list);if(NativePlayer)NativePlayer.getQueue().then(q=>{adoptNativeQueue(q);if(nativeOn&&ns.playWhenReady)openNP()}).catch(()=>{})}else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
   }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
     libInfo='Error: '+((e&&e.message)||why);diag('Scan failed: '+why+' · '+((e&&e.message)||''));
     toast(libState==='denied'?'Music access was not allowed':'Could not read music: '+((e&&e.message)||why));render()}
@@ -326,7 +326,7 @@ function settingsMenu(){return L('Settings',()=>[
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
   {label:'Music Diagnostics',sub:diagScreen},
   choice('Shuffle','shuffle',['Off','Songs']),
-  choice('Repeat','repeat',['Off','One','All']),
+  choice('Repeat','repeat',['Off','One','All'],()=>{if(NativePlayer)NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{})}),
   choice('EQ','eq',Object.keys(EQ),applyEQ),
   choice('Backlight','backlight',['5 Seconds','10 Seconds','20 Seconds','Always On']),
   choice('Sleep Timer','sleep',['Off','15 Minutes','30 Minutes','60 Minutes','90 Minutes'],()=>{sleepAt=S.sleep==='Off'?0:Date.now()+parseInt(S.sleep)*60000;S.sleep!=='Off'&&toast('Sleeping in '+S.sleep.toLowerCase())}),
@@ -339,8 +339,8 @@ function settingsMenu(){return L('Settings',()=>[
 
 const NP={type:'np',title:'Now Playing',mode:'vol',
   scrollBy(d){
-    if(this.mode==='scrub'&&audio.duration)audio.currentTime=clamp(audio.currentTime+d*5,0,audio.duration-.5);
-    else{audio.volume=clamp(+(audio.volume+d*.04).toFixed(2),0,1);store.set('vol',audio.volume);volUntil=Date.now()+1500;setTimeout(updateProgress,1550)}
+    if(this.mode==='scrub'&&P.dur())P.seek(clamp(P.time()+d*5,0,P.dur()-.5));
+    else{P.volume(clamp(+(audio.volume+d*.04).toFixed(2),0,1));store.set('vol',audio.volume);volUntil=Date.now()+1500;setTimeout(updateProgress,1550)}
     tick();updateProgress()},
   select(){this.mode=this.mode==='vol'?'scrub':'vol';tick();updateProgress()},
   hold(){if(qi>=0){otg.push(queue[qi]);thunk();toast('Added to On-The-Go')}},
@@ -555,7 +555,7 @@ const quizScreen=()=>canvasView('Music Quiz',(W,H)=>{
   function ask(){
     const pool=tracks.filter((t,i,a)=>a.findIndex(x=>x.title===t.title)===i);
     if(pool.length<2){state='empty';return}
-    if(!audio.paused)audio.pause();
+    if(!P.paused())P.pause();
     ans=pool[Math.random()*pool.length|0];
     opts=shuffled([ans,...shuffled(pool.filter(t=>t!==ans)).slice(0,3)]);sel=0;picked=-1;round++;
     const me=ans;trackUrl(ans).then(u=>{if(me===ans&&state==='play'){qa.src=u}}).catch(()=>{round--;ask()});
@@ -599,6 +599,46 @@ function pop(){if(stack.length<2)return;const s=stack.pop();s.leave&&s.leave();c
 
 /* ---------- playback ---------- */
 let recent=[];
+// In the Android app, songs from the phone play through the native player (background play,
+// lock screen, Bluetooth and Android Auto). Otherwise the page's own <audio> plays them.
+const NativePlayer=capPlugin('NativePlayer');
+const ns={playWhenReady:false,playing:false,ended:false,index:-1,pos:0,dur:0,at:0};
+let sentQueue=null,nativeOn=false;
+const P={
+  native(){return !!(NativePlayer&&queue.length&&queue.every(t=>t.src))},
+  paused(){return this.native()?!(ns.playWhenReady&&!ns.ended):audio.paused},
+  time(){if(!this.native())return audio.currentTime||0;let p=ns.pos;if(ns.playing)p+=Date.now()-ns.at;return Math.min(p,ns.dur||p)/1000},
+  dur(){return this.native()?ns.dur/1000:(audio.duration||0)},
+  seek(sec){if(this.native()){ns.pos=Math.max(0,sec*1000);ns.at=Date.now();NativePlayer.seek({ms:Math.round(ns.pos)}).then(applyNative).catch(()=>{})}else audio.currentTime=sec},
+  play(){if(this.native()){ns.playWhenReady=true;ns.ended=false;NativePlayer.play().then(applyNative).catch(()=>{})}else audio.play().catch(()=>{});renderHdr()},
+  pause(){if(this.native()){ns.playWhenReady=false;NativePlayer.pause().then(applyNative).catch(()=>{})}else audio.pause();renderHdr()},
+  volume(v){audio.volume=v;if(NativePlayer)NativePlayer.setVolume({volume:v}).catch(()=>{})}
+};
+function applyNative(st){
+  if(!st||st.index===undefined)return;
+  Object.assign(ns,{playWhenReady:!!st.playWhenReady,playing:!!st.playing,ended:!!st.ended,index:st.index,pos:st.positionMs||0,dur:st.durationMs||0,at:Date.now()});
+  if(st.error&&st.error!==ns.lastErr){ns.lastErr=st.error;diag('Native player error: '+st.error)}
+  if(!nativeOn)return;
+  if(st.index>=0&&st.index<queue.length&&st.index!==qi&&queue[st.index]&&queue[st.index].src===st.uri){
+    qi=st.index;const t=queue[qi];recent=[t,...recent.filter(x=>x!==t)].slice(0,25);
+    if(top().type!=='view')render();else renderHdr();return}
+  renderHdr();updateProgress();
+}
+// Queue changed outside the app (e.g. a song picked in Android Auto): follow it.
+function adoptNativeQueue(q){
+  if(!q||!q.uris||!q.uris.length||!tracks.length)return;
+  if(queue.length===q.uris.length&&queue.every((t,i)=>t.src===q.uris[i]))return;
+  const bySrc=new Map(tracks.map(t=>[t.src,t]));const list=q.uris.map(u=>bySrc.get(u));
+  if(list.some(x=>!x))return;
+  audio.pause();queue=list;sentQueue=queue;qi=Math.max(0,q.index||0);nativeOn=true;
+  NativePlayer.getState().then(applyNative).catch(()=>{});
+  if(top().type!=='view')render();else renderHdr();
+}
+if(NativePlayer){try{
+  NativePlayer.addListener('state',applyNative);NativePlayer.addListener('queue',adoptNativeQueue);
+}catch(e){diag('Native player listeners failed: '+e.message)}
+  setInterval(()=>{if(nativeOn&&ns.playWhenReady&&!document.hidden)NativePlayer.getState().then(applyNative).catch(()=>{});else if(nativeOn&&top()===NP)updateProgress()},700);
+}
 function playList(list,i){
   if(S.shuffle==='Songs'){const f=list[i];queue=[f,...shuffled(list.filter(x=>x!==f))];qi=0}
   else{queue=list.slice();qi=i}
@@ -606,28 +646,36 @@ function playList(list,i){
 }
 let startGen=0;
 async function start(){const t=queue[qi],g=++startGen;let u;
+  if(P.native()){
+    audio.pause();nativeOn=true;ns.playWhenReady=true;ns.ended=false;ns.pos=0;ns.at=Date.now();
+    const p=sentQueue===queue?NativePlayer.skipTo({index:qi,play:true})
+      :(sentQueue=queue,NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,
+        items:queue.map(x=>({uri:x.src,title:x.title,artist:x.artist,album:x.album}))})));
+    p.then(applyNative).catch(e=>{diag('Native play failed: '+(e&&e.message));toast('Could not play: '+(e&&e.message))});
+    recent=[t,...recent.filter(x=>x!==t)].slice(0,25);if(top().type!=='view')render();else renderHdr();return}
+  if(nativeOn){nativeOn=false;try{NativePlayer.pause()}catch(e){}}
   try{u=await trackUrl(t)}catch(e){toast('Can’t read this song — skipping');setTimeout(()=>{if(g===startGen)next(true)},800);return}
   if(g!==startGen)return;audio.src=u;applyEQ();audio.play().catch(()=>{});
   recent=[t,...recent.filter(x=>x!==t)].slice(0,25);updateSession();if(top().type!=='view')render();else renderHdr()}
 function next(auto){
   if(qi<0)return;
-  if(auto===true&&S.repeat==='One'){audio.currentTime=0;audio.play();return}
+  if(auto===true&&S.repeat==='One'){P.seek(0);P.play();return}
   if(qi<queue.length-1)qi++;
   else if(S.repeat==='All'||auto!==true)qi=0;
-  else{audio.pause();audio.currentTime=0;render();return}
+  else{P.pause();P.seek(0);render();return}
   start();
 }
-function prev(){if(qi<0)return;if(audio.currentTime>3){audio.currentTime=0;return}qi=Math.max(0,qi-1);start()}
+function prev(){if(qi<0)return;if(P.time()>3){P.seek(0);return}qi=Math.max(0,qi-1);start()}
 function toggle(){
   if(qi<0){if(tracks.length){playList(tracks,0);openNP()}else toast('Choose a music folder first');return}
-  audio.paused?audio.play().catch(()=>{}):audio.pause();
+  P.paused()?P.play():P.pause();
 }
-audio.addEventListener('ended',()=>next(true));
+audio.addEventListener('ended',()=>{if(!nativeOn)next(true)});
 audio.addEventListener('play',renderHdr);audio.addEventListener('pause',renderHdr);
 audio.addEventListener('timeupdate',updateProgress);audio.addEventListener('loadedmetadata',updateProgress);
 audio.addEventListener('error',()=>{if(!audio.getAttribute('src'))return;const er=audio.error;diag('Player error '+(er?er.code+' '+(er.message||''):'')+' on '+((queue[qi]||{}).title||'?'));toast('Can’t play this file — skipping');setTimeout(()=>next(true),800)});
 function updateSession(){
-  if(!('mediaSession' in navigator)||qi<0)return;const t=queue[qi];
+  if(!('mediaSession' in navigator)||qi<0||nativeOn)return;const t=queue[qi];
   try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:t.album,artwork:t.pic?[{src:t.pic}]:[]})}catch(e){}
 }
 if('mediaSession' in navigator){try{
@@ -637,7 +685,7 @@ if('mediaSession' in navigator){try{
 
 /* ---------- power: backlight, sleep ---------- */
 function wake(){lastInput=Date.now();ac();const sc=$('#screen');if(sleeping){sleeping=false;sc.classList.remove('off');return true}sc.classList.remove('dim');return false}
-function sleepMode(){audio.pause();sleeping=true;$('#screen').classList.add('off');thunk()}
+function sleepMode(){P.pause();sleeping=true;$('#screen').classList.add('off');thunk()}
 setInterval(()=>{
   const bl=parseInt(S.backlight);if(!sleeping&&bl&&Date.now()-lastInput>bl*1000&&top().type!=='view')$('#screen').classList.add('dim');
   if(sleepAt&&Date.now()>=sleepAt){sleepAt=0;S.sleep='Off';save('sleep');sleepMode()}
@@ -663,7 +711,7 @@ wheel.addEventListener('pointerdown',e=>{
   try{wheel.setPointerCapture(e.pointerId)}catch(_){}
   wRect=wheel.getBoundingClientRect();const a=geo(e).a,q=quad(a);drag={last:a,acc:0,total:0,q,held:false,t0:e.timeStamp,v:0};
   wheel.dataset.p=q;wheel.classList.add('touch');
-  drag.t=setTimeout(()=>{if(drag&&drag.total<10){drag.held=true;if(q==='play'){if(!wake())sleepMode()}else if(q==='next'||q==='prev'){drag.ff=setInterval(()=>{if(audio.duration)audio.currentTime=clamp(audio.currentTime+(q==='next'?4:-4),0,audio.duration-.5);updateProgress()},180)}}},HOLD);
+  drag.t=setTimeout(()=>{if(drag&&drag.total<10){drag.held=true;if(q==='play'){if(!wake())sleepMode()}else if(q==='next'||q==='prev'){drag.ff=setInterval(()=>{if(P.dur())P.seek(clamp(P.time()+(q==='next'?4:-4),0,P.dur()-.5));updateProgress()},180)}}},HOLD);
 });
 wheel.addEventListener('pointermove',e=>{
   if(!drag)return;const evs=e.getCoalescedEvents?e.getCoalescedEvents():[];
@@ -721,7 +769,7 @@ document.addEventListener('fullscreenchange',()=>{if(top().type==='list')render(
 /* ---------- rendering ---------- */
 function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),1800)}
 const fmt=s=>{s=Math.floor(s||0);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
-function renderHdr(){$('#playIco').innerHTML=qi<0?'':(audio.paused?ICON_PAUSE:ICON_PLAY);
+function renderHdr(){$('#playIco').innerHTML=qi<0?'':(P.paused()?ICON_PAUSE:ICON_PLAY);
   $('#modes').textContent=(S.shuffle==='Songs'?'⇄':'')+(S.repeat==='One'?'↻1':S.repeat==='All'?'↻':'')}
 function render(){
   const s=top();renderHdr();$('#title').textContent=s.title;
@@ -761,7 +809,7 @@ function renderNP(){
 }
 function updateProgress(){
   if(top()!==NP)return;
-  const d=audio.duration||0,c=audio.currentTime||0,p=d?c/d*100:0;
+  const d=P.dur()||0,c=P.time()||0,p=d?Math.min(100,c/d*100):0;
   $('#fill').style.width=p+'%';
   const k=$('#knob');k.style.display=NP.mode==='scrub'?'block':'none';k.style.left=p+'%';
   $('#tCur').textContent=fmt(c);$('#tRem').textContent='-'+fmt(Math.max(0,d-c));
