@@ -25,7 +25,5 @@ New builds install over the old one. The app loads the phone's music library aut
 
 In the app, phone songs play through Android's own player (Media3), so music keeps playing with the screen off and shows on the lock screen, Bluetooth controls and **Android Auto**, where you can browse Songs, Albums, Artists or Shuffle All. Because the app isn't from the Play Store, Android Auto only lists it after you turn on *Unknown sources* in Android Auto's developer settings.
 
-If the lock screen doesn't show the player, open **Settings → Lock Screen Controls** in the app: it shows what's missing and opens Android's notification settings.
-
 - `android-extras/` holds the app's icon, full-screen activity and build tweaks (`apply.sh`).
 - `android-extras/debug.keystore` is a throwaway signing key kept in the repo so updates install cleanly. It is not a Play Store key.

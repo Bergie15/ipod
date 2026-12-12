@@ -238,7 +238,6 @@ async function scanPhone(){
     diag('Scan: '+((r&&r.songs)||[]).length+' songs · library '+(r.total||0)+' · folders '+(r.folderFound||0)+' · short skipped '+(r.skipped||0)+' · Android '+(r.sdk||'?'));
     if(list[0])diag('First song: '+list[0].title+' — '+list[0].src);
     libInfo=list.length+' songs ('+(r.total||0)+' in library, '+(r.folderFound||0)+' from folders, '+(r.skipped||0)+' short clips skipped)';
-    if(list.length&&MusicLib.askNotifications)MusicLib.askNotifications().then(r=>diag('Lock screen controls: '+(r&&r.granted?'allowed':'not allowed'))).catch(e=>diag('Notification permission: '+(e&&e.message)));
     if(list.length){setLibrary(list);if(NativePlayer)NativePlayer.getQueue().then(q=>{adoptNativeQueue(q);if(nativeOn&&ns.playWhenReady)openNP()}).catch(()=>{})}else{toast(r.total?'Only short clips found ('+r.total+')':'Android reports no audio files');render()}
   }catch(e){const why=(e&&(e.code||e.message))||String(e);libState=/denied/i.test(why)?'denied':'error';
     libInfo='Error: '+((e&&e.message)||why);diag('Scan failed: '+why+' · '+((e&&e.message)||''));
@@ -328,7 +327,6 @@ function settingsMenu(){return L('Settings',()=>[
     {label:'Songs',val:()=>String(tracks.length),dim:true},{label:'Artists',val:()=>String(new Set(tracks.map(t=>t.artist)).size),dim:true},
     {label:'Albums',val:()=>String(new Set(tracks.map(t=>t.album)).size),dim:true},{label:'On-The-Go',val:()=>String(otg.length),dim:true},
     ...(IS_APP?[{label:'Phone scan',dim:true},{label:IS_APP&&!MusicLib?'Music reader missing':libInfo,dim:true}]:[])])},
-  ...(NativePlayer?[{label:'Lock Screen Controls',sub:lockScreen}]:[]),
   {label:'Music Diagnostics',sub:diagScreen},
   choice('Shuffle','shuffle',['Off','Songs']),
   choice('Repeat','repeat',['Off','One','All'],()=>{if(NativePlayer)NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{})}),
@@ -352,12 +350,6 @@ const NP={type:'np',title:'Now Playing',mode:'vol',
   leave(){this.mode='vol'},render(){renderNP()}};
 function openNP(){if(qi<0)return toast('Nothing playing');if(top()!==NP)push(NP)}
 
-function lockScreen(){const m=L('Lock Screen',()=>[
-  {label:'Status',val:()=>lockInfo,dim:true},
-  {label:'Check Again',act:()=>{checkLockScreen().then(()=>{if(top()===m)render()})}},
-  {label:'Allow Notifications…',act:()=>{(MusicLib&&MusicLib.askNotifications?MusicLib.askNotifications():Promise.resolve()).then(()=>checkLockScreen()).then(()=>{if(top()===m)render()})}},
-  {label:'Open Notification Settings…',act:()=>{NativePlayer.openNotificationSettings().catch(()=>{})}}]);
-  checkLockScreen().then(()=>{if(top()===m)render()});return m}
 function diagScreen(){let box;return {type:'view',title:'Diagnostics',
   enter(){$('#view').innerHTML='<div id="dg" style="height:100%;overflow:auto;padding:6px 8px;font:11px/1.35 Helvetica Neue,Arial,sans-serif;white-space:pre-wrap;word-break:break-all"></div>';
     box=$('#dg');box.textContent=(diagLog.length?diagLog.join('\n'):'Nothing logged yet')+'\n\nCenter: scan again · Wheel: scroll'},
@@ -625,14 +617,6 @@ const P={
   pause(){if(this.native()){ns.playWhenReady=false;NativePlayer.pause().then(applyNative).catch(()=>{})}else audio.pause();renderHdr()},
   volume(v){audio.volume=v;if(NativePlayer)NativePlayer.setVolume({volume:v}).catch(()=>{})}
 };
-let lockInfo='Not checked yet';
-function checkLockScreen(){
-  if(!NativePlayer||!NativePlayer.status)return Promise.resolve();
-  return NativePlayer.status().then(r=>{
-    lockInfo=!r.notificationsEnabled?'Off — notifications blocked':!r.serviceRunning?'Off — player service not running':r.playing?'On':'Ready';
-    diag('Lock screen check: notifications '+(r.notificationsEnabled?'allowed':'BLOCKED')+' · player service '+(r.serviceRunning?'running':'NOT running')+' · connected '+r.connected+' · playing '+r.playing+' · Android '+r.sdk);
-    if(!r.notificationsEnabled)toast('Allow notifications to see controls on the lock screen');
-  }).catch(e=>{lockInfo='Error: '+(e&&e.message);diag('Lock screen check failed: '+(e&&e.message))})}
 function applyNative(st){
   if(!st||st.index===undefined)return;
   Object.assign(ns,{playWhenReady:!!st.playWhenReady,playing:!!st.playing,ended:!!st.ended,index:st.index,pos:st.positionMs||0,dur:st.durationMs||0,at:Date.now()});
@@ -666,7 +650,7 @@ function playList(list,i){
 let startGen=0;
 async function start(){const t=queue[qi],g=++startGen;let u;
   if(P.native()){
-    if(!nativeOn){diag('Playing through the Android player');setTimeout(checkLockScreen,3000)}
+    if(!nativeOn)diag('Playing through the Android player');
     audio.pause();nativeOn=true;ns.playWhenReady=true;ns.ended=false;ns.pos=0;ns.at=Date.now();
     const p=sentQueue===queue?NativePlayer.skipTo({index:qi,play:true})
       :(sentQueue=queue,NativePlayer.setRepeat({mode:S.repeat}).catch(()=>{}).then(()=>NativePlayer.setQueue({index:qi,play:true,
@@ -846,7 +830,7 @@ function showBattery(level,charging){
 }
 (function watchBattery(){
   const Bat=capPlugin('MusicLibrary');
-  if(IS_APP&&Bat){const poll=()=>Bat.battery().then(r=>showBattery(r.level,r.charging)).catch(()=>{});
+  if(IS_APP&&Bat&&Bat.battery){const poll=()=>Bat.battery().then(r=>showBattery(r.level,r.charging)).catch(()=>{});
     poll();setInterval(poll,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});return}
   if(navigator.getBattery)navigator.getBattery().then(bm=>{const u=()=>showBattery(bm.level,bm.charging);u();
     bm.addEventListener('levelchange',u);bm.addEventListener('chargingchange',u)}).catch(()=>{});
